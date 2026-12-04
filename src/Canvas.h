@@ -72,7 +72,7 @@ protected:
 
 private:
     enum class Drag { None, Paint, Line, Pan, Zoom, Float };
-    enum class Grab { None, Move, TopLeft, TopRight, BottomLeft, BottomRight };
+    enum class Grab { None, Move, TopLeft, TopRight, BottomLeft, BottomRight, Rotate };
 
     // Vista: widget = (lienzo - origen) * zoom
     QPointF toCanvas(QPointF w) const { return w / m_zoom + m_origin; }
@@ -137,7 +137,9 @@ private:
     bool m_floating = false;
     QImage m_floatImage;
     std::shared_ptr<Layer> m_floatTarget;   // capa que se está transformando (nula = imagen pegada nueva)
-    QRectF m_floatRect;          // posición y tamaño en coordenadas del lienzo
+    QRectF m_floatRect;          // posición y tamaño SIN rotar, en coordenadas del lienzo
+    double m_floatAngle = 0.0;   // rotación en grados (horario), alrededor del centro del rectángulo
+    double m_floatStartAngle = 0.0;
     QRectF m_floatStartRect;     // al empezar a arrastrar
     QPointF m_floatPress;
     Grab m_floatGrab = Grab::None;

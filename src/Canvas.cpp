@@ -22,6 +22,31 @@ constexpr double kSnapDegrees = 15.0;          // ángulos de la línea con Shif
 constexpr double kMaxSmoothingMs = 150.0;      // retraso con suavizado al máximo
 constexpr double kHandleHit = 30.0;            // radio (px de pantalla) para agarrar una esquina
 constexpr double kHandleSize = 22.0;
+constexpr double kRotateRing = 56.0;           // ancho de la zona de rotación, justo afuera de cada esquina
+
+// Cursor de rotación: una flecha curva (blanca por fuera y oscura por dentro, para que se vea sobre cualquier fondo).
+QCursor rotateCursor() {
+    static const QCursor cursor = [] {
+        QPixmap pm(32, 32);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF arc(7, 7, 18, 18);
+        const QPointF end(16 + 9 * std::cos(310 * std::numbers::pi / 180), 16 - 9 * std::sin(310 * std::numbers::pi / 180));
+        const QPointF dir(0.766, -0.643), perp(0.643, 0.766);   // sentido del arco en su extremo
+        const QPolygonF head({end + dir * 7, end + perp * 5, end - perp * 5});
+        for (int pass = 0; pass < 2; ++pass) {
+            const QColor c = pass == 0 ? QColor(255, 255, 255) : QColor(30, 30, 30);
+            p.setPen(QPen(c, pass == 0 ? 5.0 : 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(Qt::NoBrush);
+            p.drawArc(arc, 40 * 16, 270 * 16);
+            p.setBrush(c);
+            p.drawPolygon(head);
+        }
+        return QCursor(pm, 16, 16);
+    }();
+    return cursor;
+}
 constexpr double kPatternSpacing = 32.0;       // separación del fondo (px del lienzo)
 
 } // namespace
@@ -188,6 +213,10 @@ void Canvas::paintEvent(QPaintEvent* event) {
     // Imagen flotante: la imagen, un marco punteado y una manija grande en cada esquina
     if (m_floating) {
         const QRectF r = floatWidgetRect();
+        p.save();
+        p.translate(r.center());   // todo (imagen, marco y manijas) gira alrededor del centro
+        p.rotate(m_floatAngle);
+        p.translate(-r.center());
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
         p.drawImage(r, m_floatImage);
         p.setBrush(Qt::NoBrush);
@@ -197,6 +226,7 @@ void Canvas::paintEvent(QPaintEvent* event) {
         p.setBrush(m_handleFill);
         for (const QPointF& c : {r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()})
             p.drawRoundedRect(QRectF(c.x() - kHandleSize / 2, c.y() - kHandleSize / 2, kHandleSize, kHandleSize), 6, 6);
+        p.restore();
     }
 
     // Vista previa de la línea recta
@@ -350,6 +380,7 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
             m_floatGrab = grab;
             m_floatPress = toCanvas(pos);
             m_floatStartRect = m_floatRect;
+            m_floatStartAngle = m_floatAngle;
         }
     } else if (button == Qt::RightButton || m_tool == Tool::Eyedropper) {
         pickColor(pos);
@@ -403,23 +434,37 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
     }
     case Drag::Float: {
         const QPointF cur = toCanvas(pos);
+        const QPointF c0 = m_floatStartRect.center();
+        const bool shift = QApplication::keyboardModifiers() & Qt::ShiftModifier;
         if (m_floatGrab == Grab::Move) {
             m_floatRect = m_floatStartRect.translated(cur - m_floatPress);
+        } else if (m_floatGrab == Grab::Rotate) {
+            // El ángulo cambia lo que el puntero giró alrededor del centro (Shift: de a 15°).
+            const double a0 = std::atan2(m_floatPress.y() - c0.y(), m_floatPress.x() - c0.x());
+            const double a1 = std::atan2(cur.y() - c0.y(), cur.x() - c0.x());
+            double degrees = m_floatStartAngle + (a1 - a0) * 180.0 / std::numbers::pi;
+            if (shift)
+                degrees = std::round(degrees / kSnapDegrees) * kSnapDegrees;
+            m_floatAngle = degrees;
         } else {
-            // Se escala desde la esquina opuesta, que queda fija.
-            const bool right = m_floatGrab == Grab::TopRight || m_floatGrab == Grab::BottomRight;
-            const bool bottom = m_floatGrab == Grab::BottomLeft || m_floatGrab == Grab::BottomRight;
-            const QPointF anchor(right ? m_floatStartRect.left() : m_floatStartRect.right(),
-                                 bottom ? m_floatStartRect.top() : m_floatStartRect.bottom());
-            double w = std::max(8.0, (right ? 1 : -1) * (cur.x() - anchor.x()));
-            double h = std::max(8.0, (bottom ? 1 : -1) * (cur.y() - anchor.y()));
-            if (!(QApplication::keyboardModifiers() & Qt::ShiftModifier)) {
+            // Se escala desde la esquina opuesta, que queda fija en pantalla aunque la imagen esté girada.
+            const double sx = (m_floatGrab == Grab::TopRight || m_floatGrab == Grab::BottomRight) ? 1 : -1;
+            const double sy = (m_floatGrab == Grab::BottomLeft || m_floatGrab == Grab::BottomRight) ? 1 : -1;
+            const QSizeF s0 = m_floatStartRect.size();
+            QTransform rot;
+            rot.rotate(m_floatStartAngle);
+            const QPointF anchor = c0 + rot.map(QPointF(-sx * s0.width() / 2, -sy * s0.height() / 2));
+            const QPointF v = rot.inverted().map(cur - anchor);   // el puntero, en el marco de la imagen
+            double w = std::max(8.0, sx * v.x());
+            double h = std::max(8.0, sy * v.y());
+            if (!shift) {
                 // Mantiene la proporción (con Shift se deforma libremente).
-                const double s = std::max(w / m_floatStartRect.width(), h / m_floatStartRect.height());
-                w = m_floatStartRect.width() * s;
-                h = m_floatStartRect.height() * s;
+                const double s = std::max(w / s0.width(), h / s0.height());
+                w = s0.width() * s;
+                h = s0.height() * s;
             }
-            m_floatRect = QRectF(right ? anchor.x() : anchor.x() - w, bottom ? anchor.y() : anchor.y() - h, w, h);
+            const QPointF center = anchor + rot.map(QPointF(sx * w / 2, sy * h / 2));
+            m_floatRect = QRectF(center.x() - w / 2, center.y() - h / 2, w, h);
         }
         update();
         break;
@@ -481,6 +526,7 @@ void Canvas::setHover(QPointF pos, bool valid) {
         case Grab::TopRight:
         case Grab::BottomLeft: setCursor(Qt::SizeBDiagCursor); break;
         case Grab::Move: setCursor(Qt::SizeAllCursor); break;
+        case Grab::Rotate: setCursor(rotateCursor()); break;
         case Grab::None: setCursor(Qt::CrossCursor); break;
         }
     }
@@ -493,15 +539,20 @@ QRectF Canvas::floatWidgetRect() const {
 // Esquinas primero (con un radio grande, pensado para el lápiz), después el interior.
 Canvas::Grab Canvas::floatHit(QPointF w) const {
     const QRectF r = floatWidgetRect();
+    // El punto se pasa al marco de la imagen sin rotar: así las cuentas son las de siempre.
+    const QPointF local = r.center() + QTransform().rotate(-m_floatAngle).map(w - r.center());
     const std::pair<Grab, QPointF> corners[] = {
         {Grab::TopLeft, r.topLeft()}, {Grab::TopRight, r.topRight()},
         {Grab::BottomLeft, r.bottomLeft()}, {Grab::BottomRight, r.bottomRight()},
     };
-    Grab best = Grab::None;
     // En imágenes chicas el radio se achica, para que quede centro por donde agarrarlas y moverlas.
-    double bestDist = std::clamp(0.35 * std::min(r.width(), r.height()), 6.0, kHandleHit);
+    const double radius = std::clamp(0.35 * std::min(r.width(), r.height()), 6.0, kHandleHit);
+    Grab best = Grab::None;
+    double bestDist = radius;
+    double nearest = 1e9;
     for (const auto& [grab, corner] : corners) {
-        const double d = QLineF(w, corner).length();
+        const double d = QLineF(local, corner).length();
+        nearest = std::min(nearest, d);
         if (d < bestDist) {
             bestDist = d;
             best = grab;
@@ -509,7 +560,10 @@ Canvas::Grab Canvas::floatHit(QPointF w) const {
     }
     if (best != Grab::None)
         return best;
-    return r.contains(w) ? Grab::Move : Grab::None;
+    if (r.contains(local))
+        return Grab::Move;
+    // Un poco más afuera de una esquina: rotar.
+    return nearest < radius + kRotateRing ? Grab::Rotate : Grab::None;
 }
 
 // ---------------------------------------------------------------- eventos Qt
@@ -669,6 +723,7 @@ void Canvas::clearFloating() {
     m_floating = false;
     m_floatImage = QImage();
     m_floatTarget.reset();
+    m_floatAngle = 0.0;
     if (m_drag == Drag::Float)
         m_drag = Drag::None;
     updateCursor();
@@ -721,11 +776,30 @@ void Canvas::transformLayer() {
 void Canvas::commitFloating() {
     if (!m_floating)
         return;
-    const QRect target(qRound(m_floatRect.x()), qRound(m_floatRect.y()),
+    QRect target;
+    QImage img;
+    if (std::abs(m_floatAngle) < 0.01) {
+        target = QRect(qRound(m_floatRect.x()), qRound(m_floatRect.y()),
                        std::max(1, qRound(m_floatRect.width())), std::max(1, qRound(m_floatRect.height())));
-    QImage img = m_floatImage.size() == target.size()
-        ? m_floatImage
-        : m_floatImage.scaled(target.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        img = m_floatImage.size() == target.size()
+            ? m_floatImage
+            : m_floatImage.scaled(target.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    } else {
+        // Girada: se dibuja sobre una imagen del tamaño del rectángulo que la contiene.
+        const QPointF c = m_floatRect.center();
+        const QRectF local(-m_floatRect.width() / 2, -m_floatRect.height() / 2, m_floatRect.width(), m_floatRect.height());
+        QTransform rot;
+        rot.translate(c.x(), c.y());
+        rot.rotate(m_floatAngle);
+        target = rot.mapRect(local).toAlignedRect();
+        img = QImage(target.size(), QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+        p.translate(c - target.topLeft());
+        p.rotate(m_floatAngle);
+        p.drawImage(local, m_floatImage);
+    }
     std::shared_ptr<Layer> layer = m_floatTarget;
     clearFloating();   // limpia el estado flotante (y avisa a la interfaz)
 

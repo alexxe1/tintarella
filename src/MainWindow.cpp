@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "ColorPicker.h"
 #include "I18n.h"
 
 #include <QActionGroup>
@@ -55,6 +56,7 @@ QListWidget { background: @panel@; color: @ink@; border: none; outline: none; fo
 QListWidget QLineEdit { background: @panel@; color: @ink@; border: 2px solid @border@; border-radius: 6px; }
 QToolButton#joinLeft { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 QToolButton#joinRight { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; }
+QFrame#panel QLineEdit { background: @panel@; color: @ink@; border: 2px solid @border@; border-radius: 10px; padding: 6px 10px; font-size: 18px; min-height: 30px; }
 QSlider { min-height: 44px; }
 QSlider::groove:horizontal { height: 14px; background: @track@; border-radius: 7px; }
 QSlider::sub-page:horizontal { background: @accentStrong@; border-radius: 7px; }
@@ -240,6 +242,8 @@ MainWindow::MainWindow(bool systemDark) {
     connect(m_canvas, &Canvas::layersChanged, this, &MainWindow::refreshLayers);
     connect(m_canvas, &Canvas::colorPicked, this, [this](const QColor& color) {
         m_colors[m_active] = color;   // el cuentagotas reemplaza el color activo
+        if (m_colorPicker)
+            m_colorPicker->setColor(color);
         refreshSwatches();
     });
     connect(m_canvas, &Canvas::zoomChanged, this, [this](double zoom) {
@@ -529,6 +533,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         switch (event->type()) {
         case QEvent::Resize:
             closeToolPopup();
+            closeColorPicker();
             layoutOverlays();
             break;
         case QEvent::MouseButtonPress:
@@ -539,11 +544,15 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                 : static_cast<QMouseEvent*>(event)->position().toPoint();
             if (m_toolPopup && !m_toolPopup->geometry().contains(pos))
                 closeToolPopup();
+            if (m_colorPicker && !m_colorPicker->geometry().contains(pos))
+                closeColorPicker();
             break;
         }
         case QEvent::KeyPress:
-            if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)
+            if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
                 closeToolPopup();
+                closeColorPicker();
+            }
             break;
         default:
             break;
@@ -561,6 +570,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
     const bool sameTool = m_toolPopup && m_popupTool == tool;
     closeToolPopup();
+    closeColorPicker();
     if (sameTool)
         return;   // tocar otra vez el mismo botón lo cierra
 
@@ -639,6 +649,7 @@ void MainWindow::setThemeMode(ThemeMode mode) {
 }
 
 void MainWindow::applyTheme(const Theme& t) {
+    closeColorPicker();   // sus colores rápidos dependen del tema
     // Si los colores de dibujo siguen siendo los de fábrica, pasan a los de fábrica
     // del tema nuevo (así la tinta no queda negra sobre papel oscuro). Si el usuario
     // eligió otros, no se tocan.
@@ -665,17 +676,46 @@ void MainWindow::applyTheme(const Theme& t) {
 void MainWindow::setActiveColor(int slot) {
     m_active = slot;
     m_canvas->setColor(m_colors[m_active]);
+    if (m_colorPicker)
+        m_colorPicker->setColor(m_colors[m_active]);   // el selector sigue al color que quedó activo
     refreshSwatches();
 }
 
-// Cambia el color activo (el principal o el secundario, el que esté en uso).
+// Abre o cierra el selector de color. Cambia el color activo (el principal o el
+// secundario) mientras se lo mueve. Es un panel dentro de la ventana, no un diálogo.
 void MainWindow::chooseColor() {
-    const QColor c = QColorDialog::getColor(m_colors[m_active], this, T("Choose color"));
-    if (!c.isValid())
+    showColorPicker();
+}
+
+void MainWindow::showColorPicker() {
+    if (m_colorPicker) {
+        closeColorPicker();   // tocar de nuevo el color activo lo cierra
         return;
-    m_colors[m_active] = c;
-    m_canvas->setColor(c);
-    refreshSwatches();
+    }
+    closeToolPopup();
+
+    auto* picker = new ColorPicker(m_canvas);
+    picker->setPresets({m_theme.defaultInk, QColor("#e03131"), QColor("#1971c2"),
+                        QColor("#2f9e44"), QColor("#f08c00"), QColor("#7048e8")});
+    picker->setColor(m_colors[m_active]);
+    connect(picker, &ColorPicker::colorChanged, this, [this](const QColor& c) {
+        m_colors[m_active] = c;
+        m_canvas->setColor(c);
+        refreshSwatches();
+    });
+    picker->adjustSize();
+    picker->move(kMargin, m_colorsPanel->geometry().bottom() + 14);
+    picker->show();
+    picker->raise();
+    m_colorPicker = picker;
+}
+
+void MainWindow::closeColorPicker() {
+    if (m_colorPicker) {
+        m_colorPicker->hide();
+        m_colorPicker->deleteLater();
+        m_colorPicker = nullptr;
+    }
 }
 
 void MainWindow::refreshSwatches() {

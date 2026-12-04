@@ -16,6 +16,7 @@ class QFrame;
 class QLabel;
 class QListWidget;
 class LayerDelegate;
+class ColorPicker;
 
 // Botón de color. El color activo (el que se usa para dibujar y el que
 // reemplaza el cuentagotas) se ve grande y el otro chico; sin marco ni fondo.
@@ -77,6 +78,8 @@ private:
     void addDisabledButton(QWidget* panel, const QString& icon, const QString& tip);
     void showToolPopup(Tool tool, QToolButton* anchor);
     void closeToolPopup();
+    void showColorPicker();
+    void closeColorPicker();
     Theme resolveTheme() const;
     void setThemeMode(ThemeMode mode);
     void applyTheme(const Theme& theme);
@@ -95,6 +98,7 @@ private:
     void updateTitle();
     void exportPng();
 
+    QPointer<ColorPicker> m_colorPicker;   // selector de color (abierto o no)
     QPointer<QFrame> m_toolPopup;   // opciones de pincel/goma (se borra sola si se destruye)
     Tool m_popupTool = Tool::Brush;
     Document m_doc;
