@@ -4,13 +4,32 @@
 #include "Document.h"
 
 #include <QMainWindow>
+#include <QToolButton>
 
 #include <map>
 
 class QFrame;
 class QLabel;
 class QListWidget;
-class QToolButton;
+
+// Botón de color. El que está activo (el que se usa para dibujar y el que
+// reemplaza el cuentagotas) se ve más grande, con fondo rosa y marco grueso.
+class SwatchButton : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+    void setSwatch(const QColor& color, bool active) {
+        m_color = color;
+        m_active = active;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+
+private:
+    QColor m_color = Qt::black;
+    bool m_active = false;
+};
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -30,7 +49,8 @@ private:
     void addToolButton(QWidget* panel, const QString& icon, const QString& tip, Tool tool);
     void addDisabledButton(QWidget* panel, const QString& icon, const QString& tip);
     void showToolPopup(Tool tool, QToolButton* anchor);
-    void chooseColor(bool primary);
+    void chooseColor();
+    void setActiveColor(int slot);
     void refreshSwatches();
     void refreshLayers();
     int layerIndexForRow(int row) const;
@@ -47,9 +67,9 @@ private:
     QWidget* m_zoomPanel = nullptr;
     QLabel* m_zoomLabel = nullptr;
 
-    QToolButton* m_primarySwatch = nullptr;
-    QToolButton* m_secondarySwatch = nullptr;
-    QColor m_secondaryColor = Qt::white;
+    SwatchButton* m_swatches[2] = {nullptr, nullptr};
+    QColor m_colors[2] = {QColor(30, 30, 30), Qt::white};   // principal, secundario
+    int m_active = 0;                                        // cuál de los dos está en uso
 
     std::map<Tool, QToolButton*> m_toolButtons;
     QListWidget* m_layerList = nullptr;

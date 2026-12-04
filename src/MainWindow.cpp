@@ -13,6 +13,7 @@
 #include <QListWidget>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPainter>
 #include <QSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -27,18 +28,42 @@ constexpr int kMargin = 12;
 
 const char* kStyle = R"(
 QFrame#panel { background: white; border: 2px solid #222; border-radius: 14px; }
-QToolButton { background: white; border: 2px solid #222; border-radius: 10px; }
+QFrame#panel QLabel { color: #222; background: transparent; border: none; font-size: 15px; }
+QToolButton { background: white; color: #222; border: 2px solid #222; border-radius: 10px; }
 QToolButton:hover { background: #f2f2f2; }
+QToolButton:pressed { background: #ffe3e3; }
 QToolButton:checked { background: #ffd6d6; }
 QToolButton:disabled { border-color: #c4c4c4; }
 QToolButton#round { border-radius: 26px; }
-QListWidget { border: none; font-size: 14px; }
-QListWidget::item { padding: 8px 4px; }
-QListWidget::item:selected { background: #ffd6d6; color: black; }
+QListWidget { background: white; color: #222; border: none; outline: none; font-size: 16px; }
+QListWidget::item { min-height: 46px; margin: 2px 0; padding-left: 6px; border-radius: 9px; }
+QListWidget::item:hover { background: #f3f3f3; }
+QListWidget::item:selected { background: #ffd6d6; color: #222; }
+QListWidget::indicator { width: 24px; height: 24px; border: 2px solid #222; border-radius: 7px; background: white; }
+QListWidget::indicator:checked { background: #222; }
+QListWidget QLineEdit { background: white; color: #222; border: 2px solid #222; border-radius: 6px; }
 QSlider { min-height: 32px; }
 )";
 
 } // namespace
+
+void SwatchButton::paintEvent(QPaintEvent*) {
+    const QColor ink(0x22, 0x22, 0x22);
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+
+    // Marco del botón: rosa y más grueso si es el color activo.
+    const double frame = m_active ? 3.0 : 2.0;
+    p.setPen(QPen(ink, frame));
+    p.setBrush(m_active ? QColor(0xff, 0xd6, 0xd6) : QColor(Qt::white));
+    p.drawRoundedRect(QRectF(rect()).adjusted(frame / 2, frame / 2, -frame / 2, -frame / 2), 10, 10);
+
+    // Muestra de color: grande si está activo, más chica si no.
+    const double inset = m_active ? 9.0 : 14.0;
+    p.setPen(QPen(ink, 2));
+    p.setBrush(m_color);
+    p.drawRoundedRect(QRectF(rect()).adjusted(inset, inset, -inset, -inset), 6, 6);
+}
 
 MainWindow::MainWindow() {
     setWindowTitle(QStringLiteral("Tintarella"));
@@ -56,7 +81,10 @@ MainWindow::MainWindow() {
         for (auto& [t, button] : m_toolButtons)
             button->setChecked(t == tool);
     });
-    connect(m_canvas, &Canvas::colorPicked, this, &MainWindow::refreshSwatches);
+    connect(m_canvas, &Canvas::colorPicked, this, [this](const QColor& color) {
+        m_colors[m_active] = color;   // el cuentagotas reemplaza el color activo
+        refreshSwatches();
+    });
     connect(m_canvas, &Canvas::zoomChanged, this, [this](double zoom) {
         m_zoomLabel->setText(QStringLiteral("%1%").arg(qRound(zoom * 100)));
         m_zoomPanel->adjustSize();
@@ -114,7 +142,7 @@ void MainWindow::buildMenus() {
         QMessageBox::about(this, QStringLiteral("Tintarella"),
             QStringLiteral("<b>Tintarella 0.1</b><br>Cuaderno raster para tableta gráfica.<br><br>"
                            "Espacio: mover · Ctrl+Espacio: zoom · Shift: línea recta<br>"
-                           "B: pincel · E: goma · I: cuentagotas · H: mano · X: intercambiar colores"));
+                           "B: pincel · E: goma · I: cuentagotas · H: mano · X: alternar color activo"));
     });
 
     // Atajos de herramientas, activos en toda la ventana.
@@ -128,12 +156,7 @@ void MainWindow::buildMenus() {
     shortcut("E", [this] { m_canvas->setTool(Tool::Eraser); });
     shortcut("I", [this] { m_canvas->setTool(Tool::Eyedropper); });
     shortcut("H", [this] { m_canvas->setTool(Tool::Hand); });
-    shortcut("X", [this] {
-        const QColor primary = m_canvas->color();
-        m_canvas->setColor(m_secondaryColor);
-        m_secondaryColor = primary;
-        refreshSwatches();
-    });
+    shortcut("X", [this] { setActiveColor(1 - m_active); });
 }
 
 // ---------------------------------------------------------------- paneles flotantes
@@ -141,6 +164,7 @@ void MainWindow::buildMenus() {
 QFrame* MainWindow::makePanel() {
     auto* panel = new QFrame(m_canvas);
     panel->setObjectName(QStringLiteral("panel"));
+    panel->setAttribute(Qt::WA_NoMousePropagation);   // un clic en el panel no dibuja en el lienzo
     auto* layout = new QHBoxLayout(panel);
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(6);
@@ -181,17 +205,21 @@ void MainWindow::addDisabledButton(QWidget* panel, const QString& icon, const QS
 void MainWindow::buildOverlays() {
     // Colores
     m_colorsPanel = makePanel();
-    m_primarySwatch = new QToolButton(m_colorsPanel);
-    m_secondarySwatch = new QToolButton(m_colorsPanel);
-    for (QToolButton* s : {m_primarySwatch, m_secondarySwatch}) {
-        s->setFixedSize(kButtonSize, kButtonSize);
-        s->setFocusPolicy(Qt::NoFocus);
-        m_colorsPanel->layout()->addWidget(s);
+    for (int i = 0; i < 2; ++i) {
+        m_swatches[i] = new SwatchButton(m_colorsPanel);
+        m_swatches[i]->setFixedSize(kButtonSize, kButtonSize);
+        m_swatches[i]->setFocusPolicy(Qt::NoFocus);
+        m_swatches[i]->setToolTip(i == 0
+            ? QStringLiteral("Color principal. Tocalo para usarlo; tocalo de nuevo para cambiarlo")
+            : QStringLiteral("Color secundario (X alterna). Tocalo para usarlo; tocalo de nuevo para cambiarlo"));
+        m_colorsPanel->layout()->addWidget(m_swatches[i]);
+        connect(m_swatches[i], &QToolButton::clicked, this, [this, i] {
+            if (m_active == i)
+                chooseColor();      // ya estaba activo: abre el selector
+            else
+                setActiveColor(i);  // primero se activa
+        });
     }
-    m_primarySwatch->setToolTip(QStringLiteral("Color principal"));
-    m_secondarySwatch->setToolTip(QStringLiteral("Color secundario (X para intercambiar)"));
-    connect(m_primarySwatch, &QToolButton::clicked, this, [this] { chooseColor(true); });
-    connect(m_secondarySwatch, &QToolButton::clicked, this, [this] { chooseColor(false); });
 
     // Herramientas
     m_toolsPanel = makePanel();
@@ -211,9 +239,11 @@ void MainWindow::buildOverlays() {
 
     m_layersPanel = new QFrame(m_canvas);
     m_layersPanel->setObjectName(QStringLiteral("panel"));
+    m_layersPanel->setAttribute(Qt::WA_NoMousePropagation);
     auto* layersLayout = new QVBoxLayout(m_layersPanel);
     layersLayout->setContentsMargins(10, 10, 10, 10);
     auto* title = new QLabel(QStringLiteral("<b>Capas</b>"), m_layersPanel);
+    title->setStyleSheet(QStringLiteral("font-size: 18px;"));
     m_layerList = new QListWidget(m_layersPanel);
     m_layerList->setToolTip(QStringLiteral("Doble clic para renombrar · casilla = visible"));
     layersLayout->addWidget(title);
@@ -221,16 +251,9 @@ void MainWindow::buildOverlays() {
     auto* layerButtons = new QWidget(m_layersPanel);
     layerButtons->setLayout(new QHBoxLayout);
     layerButtons->layout()->setContentsMargins(0, 0, 0, 0);
-    auto* addLayer = new QToolButton(layerButtons);
-    auto* removeLayer = new QToolButton(layerButtons);
-    addLayer->setText(QStringLiteral("+"));
-    removeLayer->setText(QStringLiteral("−"));
-    for (QToolButton* b : {addLayer, removeLayer}) {
-        b->setFixedSize(44, 40);
-        b->setFocusPolicy(Qt::NoFocus);
-        b->setStyleSheet(QStringLiteral("font-size: 20px;"));
-        layerButtons->layout()->addWidget(b);
-    }
+    QToolButton* addLayer = makeButton(QStringLiteral("plus"), QStringLiteral("Nueva capa"), layerButtons);
+    QToolButton* removeLayer = makeButton(QStringLiteral("minus"), QStringLiteral("Borrar capa"), layerButtons);
+    static_cast<QHBoxLayout*>(layerButtons->layout())->insertStretch(1);
     layersLayout->addWidget(layerButtons);
     m_layersPanel->hide();
 
@@ -259,6 +282,7 @@ void MainWindow::buildOverlays() {
 
     // Zoom (abajo a la izquierda)
     m_zoomPanel = new QWidget(m_canvas);
+    m_zoomPanel->setAttribute(Qt::WA_NoMousePropagation);
     auto* zoomLayout = new QHBoxLayout(m_zoomPanel);
     zoomLayout->setContentsMargins(0, 0, 0, 0);
     QToolButton* zoomOut = makeButton(QStringLiteral("zoom-out"), QStringLiteral("Alejar"), m_zoomPanel);
@@ -341,23 +365,25 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
 
 // ---------------------------------------------------------------- colores y capas
 
-void MainWindow::chooseColor(bool primary) {
-    const QColor initial = primary ? m_canvas->color() : m_secondaryColor;
-    const QColor c = QColorDialog::getColor(initial, this, QStringLiteral("Elegir color"));
+void MainWindow::setActiveColor(int slot) {
+    m_active = slot;
+    m_canvas->setColor(m_colors[m_active]);
+    refreshSwatches();
+}
+
+// Cambia el color activo (el principal o el secundario, el que esté en uso).
+void MainWindow::chooseColor() {
+    const QColor c = QColorDialog::getColor(m_colors[m_active], this, QStringLiteral("Elegir color"));
     if (!c.isValid())
         return;
-    if (primary)
-        m_canvas->setColor(c);
-    else
-        m_secondaryColor = c;
+    m_colors[m_active] = c;
+    m_canvas->setColor(c);
     refreshSwatches();
 }
 
 void MainWindow::refreshSwatches() {
-    const QString style = QStringLiteral(
-        "QToolButton { background: %1; border: 2px solid #222; border-radius: 10px; }");
-    m_primarySwatch->setStyleSheet(style.arg(m_canvas->color().name()));
-    m_secondarySwatch->setStyleSheet(style.arg(m_secondaryColor.name()));
+    for (int i = 0; i < 2; ++i)
+        m_swatches[i]->setSwatch(m_colors[i], i == m_active);
 }
 
 int MainWindow::layerIndexForRow(int row) const {

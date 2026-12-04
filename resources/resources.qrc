@@ -10,4 +10,6 @@
   <file alias="shapes.svg">icons/shapes.svg</file>
   <file alias="zoom-in.svg">icons/zoom-in.svg</file>
   <file alias="zoom-out.svg">icons/zoom-out.svg</file>
+  <file alias="plus.svg">icons/plus.svg</file>
+  <file alias="minus.svg">icons/minus.svg</file>
 </qresource></RCC>

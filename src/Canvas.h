@@ -77,6 +77,8 @@ private:
     QPointF snappedLineEnd(QPointF canvasPos) const;
     void pickColor(QPointF widgetPos);
     void updateCursor();
+    void setHover(QPointF pos, bool valid);
+    QRect ringRect() const;
     void drawBackground(QPainter& p, const QRectF& canvasArea);
 
     Document* m_doc;

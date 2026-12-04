@@ -379,12 +379,40 @@ void Canvas::updateCursor() {
         setCursor(Qt::CrossCursor);
 }
 
+// Zona de pantalla que ocupa el contorno del pincel alrededor del puntero.
+QRect Canvas::ringRect() const {
+    const bool erasing = m_drag == Drag::Paint ? m_erasing : m_tool == Tool::Eraser;
+    const double r = (erasing ? m_eraserSize : m_brushSize) / 2.0 * m_zoom + 4.0;
+    return QRectF(m_hoverPos.x() - r, m_hoverPos.y() - r, 2 * r, 2 * r).toAlignedRect();
+}
+
+// Mueve el contorno del pincel y repinta SOLO donde estaba y donde queda.
+// El widget no se borra solo entre repintados (WA_OpaquePaintEvent), así que si
+// no se invalida la posición vieja, el círculo queda "pegado" en pantalla.
+void Canvas::setHover(QPointF pos, bool valid) {
+    QRect dirty = m_hoverValid ? ringRect() : QRect();
+    m_hoverPos = pos;
+    m_hoverValid = valid;
+    if (valid)
+        dirty |= ringRect();
+    if (!dirty.isNull())
+        update(dirty);
+}
+
 // ---------------------------------------------------------------- eventos Qt
 
 void Canvas::tabletEvent(QTabletEvent* event) {
+    // Sobre un panel flotante el lápiz no es para dibujar: se ignora el evento
+    // para que Qt lo convierta en un clic de mouse y el botón lo reciba.
+    // (Si ya hay un trazo en curso, se sigue dibujando aunque pase sobre un panel.)
+    if (m_drag == Drag::None && !m_tabletDown && childAt(event->position().toPoint())) {
+        setHover(m_hoverPos, false);
+        event->ignore();
+        return;
+    }
+
     const bool eraserTip = event->pointerType() == QPointingDevice::PointerType::Eraser;
-    m_hoverPos = event->position();
-    m_hoverValid = true;
+    setHover(event->position(), true);
 
     switch (event->type()) {
     case QEvent::TabletPress:
@@ -396,8 +424,6 @@ void Canvas::tabletEvent(QTabletEvent* event) {
     case QEvent::TabletMove:
         if (m_drag != Drag::None)
             pointerMove(event->position(), event->pressure());
-        else
-            update();   // redibuja el contorno del pincel
         break;
     case QEvent::TabletRelease:
         if (event->buttons() == Qt::NoButton) {
@@ -419,12 +445,9 @@ void Canvas::mousePressEvent(QMouseEvent* event) {
 void Canvas::mouseMoveEvent(QMouseEvent* event) {
     if (m_tabletDown)
         return;
-    m_hoverPos = event->position();
-    m_hoverValid = true;
+    setHover(event->position(), true);
     if (m_drag != Drag::None)
         pointerMove(event->position(), 1.0);
-    else
-        update();
 }
 
 void Canvas::mouseReleaseEvent(QMouseEvent* event) {
@@ -482,8 +505,7 @@ void Canvas::enterEvent(QEnterEvent* event) {
 }
 
 void Canvas::leaveEvent(QEvent* event) {
-    m_hoverValid = false;
-    update();
+    setHover(m_hoverPos, false);
     QWidget::leaveEvent(event);
 }
 
