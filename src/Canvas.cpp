@@ -57,6 +57,13 @@ void Canvas::setBackground(Background bg) {
     update();
 }
 
+void Canvas::setTheme(const Theme& theme) {
+    m_paper = theme.paper;
+    m_dotColor = theme.dots;
+    m_lineColor = theme.lines;
+    update();
+}
+
 // ---------------------------------------------------------------- vista
 
 void Canvas::setZoomAt(double zoom, QPointF widgetAnchor) {
@@ -91,7 +98,7 @@ void Canvas::drawBackground(QPainter& p, const QRectF& area) {
 
     if (m_background == Background::Dots) {
         const double dot = std::clamp(1.6 * m_zoom, 1.5, 4.0);
-        p.setPen(QPen(QColor(190, 190, 195), dot, Qt::SolidLine, Qt::RoundCap));
+        p.setPen(QPen(m_dotColor, dot, Qt::SolidLine, Qt::RoundCap));
         QPolygonF points;
         for (double y = y0; y <= area.bottom() + spacing; y += spacing)
             for (double x = x0; x <= area.right() + spacing; x += spacing)
@@ -100,7 +107,7 @@ void Canvas::drawBackground(QPainter& p, const QRectF& area) {
         return;
     }
 
-    p.setPen(QPen(QColor(222, 225, 232), 1));
+    p.setPen(QPen(m_lineColor, 1));
     for (double y = y0; y <= area.bottom() + spacing; y += spacing) {
         const double wy = std::round(toWidget({0, y}).y()) + 0.5;
         p.drawLine(QPointF(0, wy), QPointF(width(), wy));

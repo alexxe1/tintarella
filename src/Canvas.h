@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Document.h"
+#include "Theme.h"
 
 #include <QColor>
 #include <QElapsedTimer>
@@ -32,6 +33,7 @@ public:
     void setSmoothing(double amount);   // 0 = sin suavizado, 1 = máximo
 
     void setBackground(Background bg);
+    void setTheme(const Theme& theme);   // color del papel y del fondo punteado/cuadriculado
     double zoom() const { return m_zoom; }
     void zoomStep(int direction);       // +1 acerca, -1 aleja (centrado)
     void resetZoom();
@@ -86,6 +88,8 @@ private:
     Tool m_prevTool = Tool::Brush;
     QColor m_color{30, 30, 30};
     QColor m_paper = Qt::white;
+    QColor m_dotColor{190, 190, 195};
+    QColor m_lineColor{222, 225, 232};
     Background m_background = Background::Dots;
     int m_brushSize = 4;
     int m_eraserSize = 30;

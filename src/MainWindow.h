@@ -2,24 +2,30 @@
 
 #include "Canvas.h"
 #include "Document.h"
+#include "Theme.h"
 
 #include <QMainWindow>
 #include <QToolButton>
 
 #include <map>
+#include <utility>
+#include <vector>
 
 class QFrame;
 class QLabel;
 class QListWidget;
+class LayerDelegate;
 
-// Botón de color. El que está activo (el que se usa para dibujar y el que
-// reemplaza el cuentagotas) se ve más grande, con fondo rosa y marco grueso.
+// Botón de color. El color activo (el que se usa para dibujar y el que
+// reemplaza el cuentagotas) se ve grande y el otro chico; sin marco ni fondo.
 class SwatchButton : public QToolButton {
 public:
     using QToolButton::QToolButton;
-    void setSwatch(const QColor& color, bool active) {
+    void setSwatch(const QColor& color, bool active, const QColor& panel, const QColor& edge) {
         m_color = color;
         m_active = active;
+        m_panel = panel;
+        m_edge = edge;
         update();
     }
 
@@ -28,6 +34,8 @@ protected:
 
 private:
     QColor m_color = Qt::black;
+    QColor m_panel = Qt::white;
+    QColor m_edge = Qt::black;
     bool m_active = false;
 };
 
@@ -35,7 +43,7 @@ class MainWindow : public QMainWindow {
     Q_OBJECT
 
 public:
-    MainWindow();
+    explicit MainWindow(bool systemDark);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -49,6 +57,9 @@ private:
     void addToolButton(QWidget* panel, const QString& icon, const QString& tip, Tool tool);
     void addDisabledButton(QWidget* panel, const QString& icon, const QString& tip);
     void showToolPopup(Tool tool, QToolButton* anchor);
+    Theme resolveTheme() const;
+    void setThemeMode(ThemeMode mode);
+    void applyTheme(const Theme& theme);
     void chooseColor();
     void setActiveColor(int slot);
     void refreshSwatches();
@@ -70,6 +81,12 @@ private:
     SwatchButton* m_swatches[2] = {nullptr, nullptr};
     QColor m_colors[2] = {QColor(30, 30, 30), Qt::white};   // principal, secundario
     int m_active = 0;                                        // cuál de los dos está en uso
+
+    Theme m_theme = lightTheme();
+    ThemeMode m_mode = ThemeMode::System;
+    bool m_systemDark = false;
+    std::vector<std::pair<QToolButton*, QString>> m_icons;   // para recolorearlos al cambiar de tema
+    LayerDelegate* m_layerDelegate = nullptr;
 
     std::map<Tool, QToolButton*> m_toolButtons;
     QListWidget* m_layerList = nullptr;

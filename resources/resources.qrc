@@ -12,4 +12,6 @@
   <file alias="zoom-out.svg">icons/zoom-out.svg</file>
   <file alias="plus.svg">icons/plus.svg</file>
   <file alias="minus.svg">icons/minus.svg</file>
+  <file alias="eye.svg">icons/eye.svg</file>
+  <file alias="eye-off.svg">icons/eye-off.svg</file>
 </qresource></RCC>

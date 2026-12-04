@@ -47,7 +47,6 @@ Document::Document() {
 
 void Document::clear() {
     layers.clear();
-    m_layerCounter = 0;
     current = -1;
     addLayer();
     m_undo.clear();
@@ -57,7 +56,16 @@ void Document::clear() {
 
 int Document::addLayer(const QString& name) {
     auto layer = std::make_shared<Layer>();
-    layer->name = name.isEmpty() ? QStringLiteral("Capa %1").arg(++m_layerCounter) : name;
+    layer->name = name;
+    // Nombre automático: el número más bajo que no esté en uso (Capa 1, Capa 2…).
+    // Así, al borrar una capa su número se reutiliza en vez de seguir de largo.
+    for (int n = 1; layer->name.isEmpty(); ++n) {
+        const QString candidate = QStringLiteral("Capa %1").arg(n);
+        const bool used = std::any_of(layers.begin(), layers.end(),
+                                      [&](const auto& l) { return l->name == candidate; });
+        if (!used)
+            layer->name = candidate;
+    }
     const int index = current + 1;
     layers.insert(layers.begin() + index, std::move(layer));
     current = index;

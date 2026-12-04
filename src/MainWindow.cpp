@@ -13,7 +13,12 @@
 #include <QListWidget>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QFile>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QSettings>
+#include <QStyledItemDelegate>
+#include <QSvgRenderer>
 #include <QSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -26,49 +31,166 @@ constexpr int kButtonSize = 52;   // grandes, para acertarles con el lápiz
 constexpr int kIconSize = 30;
 constexpr int kMargin = 12;
 
-const char* kStyle = R"(
-QFrame#panel { background: white; border: 2px solid #222; border-radius: 14px; }
-QFrame#panel QLabel { color: #222; background: transparent; border: none; font-size: 15px; }
-QToolButton { background: white; color: #222; border: 2px solid #222; border-radius: 10px; }
-QToolButton:hover { background: #f2f2f2; }
-QToolButton:pressed { background: #ffe3e3; }
-QToolButton:checked { background: #ffd6d6; }
-QToolButton:disabled { border-color: #c4c4c4; }
+// Plantilla de la hoja de estilo: los @nombres@ se reemplazan por los colores del tema.
+const char* kStyleTemplate = R"(
+QFrame#panel { background: @panel@; border: 2px solid @border@; border-radius: 14px; }
+QFrame#panel QLabel { color: @ink@; background: transparent; border: none; font-size: 15px; }
+QToolButton { background: @panel@; color: @ink@; border: 2px solid @border@; border-radius: 10px; }
+QToolButton:hover { background: @hover@; }
+QToolButton:pressed { background: @pressed@; }
+QToolButton:checked { background: @accent@; }
+QToolButton:disabled { border-color: @disabled@; }
 QToolButton#round { border-radius: 26px; }
-QListWidget { background: white; color: #222; border: none; outline: none; font-size: 16px; }
-QListWidget::item { min-height: 46px; margin: 2px 0; padding-left: 6px; border-radius: 9px; }
-QListWidget::item:hover { background: #f3f3f3; }
-QListWidget::item:selected { background: #ffd6d6; color: #222; }
-QListWidget::indicator { width: 24px; height: 24px; border: 2px solid #222; border-radius: 7px; background: white; }
-QListWidget::indicator:checked { background: #222; }
-QListWidget QLineEdit { background: white; color: #222; border: 2px solid #222; border-radius: 6px; }
+QListWidget { background: @panel@; color: @ink@; border: none; outline: none; font-size: 16px; }
+QListWidget QLineEdit { background: @panel@; color: @ink@; border: 2px solid @border@; border-radius: 6px; }
 QSlider { min-height: 32px; }
 )";
 
+QString styleSheetFor(const Theme& t) {
+    QString s = QString::fromLatin1(kStyleTemplate);
+    const std::pair<const char*, QColor> tokens[] = {
+        {"@panel@", t.panel}, {"@ink@", t.ink}, {"@border@", t.border}, {"@hover@", t.hover},
+        {"@pressed@", t.pressed}, {"@accent@", t.accent}, {"@disabled@", t.disabled},
+    };
+    for (const auto& [token, color] : tokens)
+        s.replace(QLatin1String(token), color.name());
+    return s;
+}
+
+// Paleta para menús, diálogos y todo lo que no tiene estilo propio.
+QPalette paletteFor(const Theme& t) {
+    QPalette p(t.panel, t.window);
+    p.setColor(QPalette::Window, t.window);
+    p.setColor(QPalette::WindowText, t.ink);
+    p.setColor(QPalette::Base, t.panel);
+    p.setColor(QPalette::AlternateBase, t.hover);
+    p.setColor(QPalette::Text, t.ink);
+    p.setColor(QPalette::Button, t.panel);
+    p.setColor(QPalette::ButtonText, t.ink);
+    p.setColor(QPalette::ToolTipBase, t.panel);
+    p.setColor(QPalette::ToolTipText, t.ink);
+    p.setColor(QPalette::PlaceholderText, t.muted);
+    p.setColor(QPalette::Highlight, t.accent);
+    p.setColor(QPalette::HighlightedText, t.ink);
+    p.setColor(QPalette::Link, t.dark ? QColor("#b7a6ff") : QColor("#6a4de0"));
+    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+        p.setColor(QPalette::Disabled, role, t.disabled);
+    return p;
+}
+
+// Los íconos son SVG negros (#222): se les cambia el color según el tema.
+QIcon themedIcon(const QString& name, const QColor& color) {
+    QFile file(QStringLiteral(":/icons/%1.svg").arg(name));
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QByteArray svg = file.readAll();
+    svg.replace("#222", color.name().toLatin1());
+    QSvgRenderer renderer(svg);
+    QPixmap pixmap(kIconSize * 2, kIconSize * 2);   // al doble para que se vea nítido en pantallas HiDPI
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    renderer.render(&painter);
+    painter.end();
+    pixmap.setDevicePixelRatio(2.0);
+    return QIcon(pixmap);
+}
+
 } // namespace
 
+// Dibuja cada fila de la lista de capas: ojo (visible / oculta) + nombre.
+// La visibilidad se guarda en Qt::UserRole; tocar el ojo la alterna.
+class LayerDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void setTheme(const Theme& theme, const QIcon& eyeOn, const QIcon& eyeOff) {
+        m_theme = theme;
+        m_eyeOn = eyeOn;
+        m_eyeOff = eyeOff;
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
+        return {0, 52};
+    }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& index) const override {
+        const QRect row = opt.rect.adjusted(0, 2, 0, -2);
+        const bool visible = index.data(Qt::UserRole).toBool();
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        if (opt.state & QStyle::State_Selected) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(m_theme.accent);
+            p->drawRoundedRect(row, 9, 9);
+        } else if (opt.state & QStyle::State_MouseOver) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(m_theme.hover);
+            p->drawRoundedRect(row, 9, 9);
+        }
+        (visible ? m_eyeOn : m_eyeOff).paint(p, eyeRect(row));
+        p->setPen(visible ? m_theme.ink : m_theme.muted);
+        p->setFont(opt.font);
+        const QRect text = textRect(row);
+        p->drawText(text, Qt::AlignVCenter | Qt::AlignLeft,
+                    opt.fontMetrics.elidedText(index.data().toString(), Qt::ElideRight, text.width()));
+        p->restore();
+    }
+
+    bool editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& opt,
+                     const QModelIndex& index) override {
+        if (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick) {
+            const auto* me = static_cast<QMouseEvent*>(event);
+            if (eyeRect(opt.rect.adjusted(0, 2, 0, -2)).contains(me->position().toPoint())) {
+                if (event->type() == QEvent::MouseButtonRelease)
+                    model->setData(index, !index.data(Qt::UserRole).toBool(), Qt::UserRole);
+                return true;   // sobre el ojo no se renombra ni se selecciona
+            }
+        }
+        return QStyledItemDelegate::editorEvent(event, model, opt, index);
+    }
+
+    void updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& opt,
+                              const QModelIndex&) const override {
+        editor->setGeometry(textRect(opt.rect.adjusted(0, 2, 0, -2)));
+    }
+
+private:
+    static QRect eyeRect(const QRect& row) {
+        return QRect(row.left() + 8, row.top() + (row.height() - 34) / 2, 34, 34);
+    }
+    static QRect textRect(const QRect& row) { return row.adjusted(54, 4, -8, -4); }
+
+    Theme m_theme = lightTheme();
+    QIcon m_eyeOn, m_eyeOff;
+};
+
 void SwatchButton::paintEvent(QPaintEvent*) {
-    const QColor ink(0x22, 0x22, 0x22);
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
 
-    // Marco del botón: rosa y más grueso si es el color activo.
-    const double frame = m_active ? 3.0 : 2.0;
-    p.setPen(QPen(ink, frame));
-    p.setBrush(m_active ? QColor(0xff, 0xd6, 0xd6) : QColor(Qt::white));
-    p.drawRoundedRect(QRectF(rect()).adjusted(frame / 2, frame / 2, -frame / 2, -frame / 2), 10, 10);
-
-    // Muestra de color: grande si está activo, más chica si no.
-    const double inset = m_active ? 9.0 : 14.0;
-    p.setPen(QPen(ink, 2));
+    // El color activo crece y el otro se achica. No hay marco ni fondo.
+    const double size = m_active ? 42.0 : 26.0;
+    const QRectF r(QPointF((width() - size) / 2.0, (height() - size) / 2.0), QSizeF(size, size));
+    p.setPen(Qt::NoPen);
     p.setBrush(m_color);
-    p.drawRoundedRect(QRectF(rect()).adjusted(inset, inset, -inset, -inset), 6, 6);
+    // Un color casi igual al del panel (el blanco, por ejemplo) se perdería:
+    // solo en ese caso se le dibuja un filo fino.
+    if (std::abs(m_color.lightnessF() - m_panel.lightnessF()) < 0.2) {
+        QColor edge = m_edge;
+        edge.setAlpha(110);
+        p.setPen(QPen(edge, 1.5));
+    }
+    p.drawRoundedRect(r, 9, 9);
 }
 
-MainWindow::MainWindow() {
+MainWindow::MainWindow(bool systemDark) {
     setWindowTitle(QStringLiteral("Tintarella"));
     resize(1280, 820);
-    setStyleSheet(kStyle);
+    m_systemDark = systemDark;
+    m_mode = static_cast<ThemeMode>(QSettings().value(QStringLiteral("theme"), 0).toInt());
+    m_theme = resolveTheme();
+    m_colors[0] = m_theme.defaultInk;
+    m_colors[1] = m_theme.defaultSecondary;
 
     m_canvas = new Canvas(&m_doc, this);
     setCentralWidget(m_canvas);
@@ -90,7 +212,7 @@ MainWindow::MainWindow() {
         m_zoomPanel->adjustSize();
     });
 
-    refreshSwatches();
+    applyTheme(m_theme);
     refreshLayers();
     m_canvas->setFocus();
 }
@@ -134,6 +256,19 @@ void MainWindow::buildMenus() {
         a->setChecked(bg == Background::Dots);
         bgGroup->addAction(a);
     }
+    QMenu* themeMenu = view->addMenu(QStringLiteral("Tema"));
+    auto* themeGroup = new QActionGroup(this);
+    const std::pair<QString, ThemeMode> modes[] = {
+        {QStringLiteral("Según el sistema"), ThemeMode::System},
+        {QStringLiteral("Claro"), ThemeMode::Light},
+        {QStringLiteral("Oscuro"), ThemeMode::Dark},
+    };
+    for (const auto& [name, mode] : modes) {
+        QAction* a = themeMenu->addAction(name, this, [this, mode] { setThemeMode(mode); });
+        a->setCheckable(true);
+        a->setChecked(mode == m_mode);
+        themeGroup->addAction(a);
+    }
     view->addAction(QStringLiteral("Zoom 100%"), QKeySequence(QStringLiteral("Ctrl+0")),
                     m_canvas, &Canvas::resetZoom);
 
@@ -173,7 +308,8 @@ QFrame* MainWindow::makePanel() {
 
 QToolButton* MainWindow::makeButton(const QString& icon, const QString& tip, QWidget* parent) {
     auto* b = new QToolButton(parent);
-    b->setIcon(QIcon(QStringLiteral(":/icons/%1.svg").arg(icon)));
+    b->setIcon(themedIcon(icon, m_theme.ink));
+    m_icons.emplace_back(b, icon);
     b->setIconSize(QSize(kIconSize, kIconSize));
     b->setFixedSize(kButtonSize, kButtonSize);
     b->setToolTip(tip);
@@ -210,8 +346,8 @@ void MainWindow::buildOverlays() {
         m_swatches[i]->setFixedSize(kButtonSize, kButtonSize);
         m_swatches[i]->setFocusPolicy(Qt::NoFocus);
         m_swatches[i]->setToolTip(i == 0
-            ? QStringLiteral("Color principal. Tocalo para usarlo; tocalo de nuevo para cambiarlo")
-            : QStringLiteral("Color secundario (X alterna). Tocalo para usarlo; tocalo de nuevo para cambiarlo"));
+            ? QStringLiteral("Color principal. Tocalo para usarlo; si ya está en uso, tocalo para cambiarlo")
+            : QStringLiteral("Color secundario (X alterna). Tocalo para usarlo; si ya está en uso, tocalo para cambiarlo"));
         m_colorsPanel->layout()->addWidget(m_swatches[i]);
         connect(m_swatches[i], &QToolButton::clicked, this, [this, i] {
             if (m_active == i)
@@ -245,7 +381,10 @@ void MainWindow::buildOverlays() {
     auto* title = new QLabel(QStringLiteral("<b>Capas</b>"), m_layersPanel);
     title->setStyleSheet(QStringLiteral("font-size: 18px;"));
     m_layerList = new QListWidget(m_layersPanel);
-    m_layerList->setToolTip(QStringLiteral("Doble clic para renombrar · casilla = visible"));
+    m_layerDelegate = new LayerDelegate(m_layerList);
+    m_layerList->setItemDelegate(m_layerDelegate);
+    m_layerList->setMouseTracking(true);   // para resaltar la fila bajo el puntero
+    m_layerList->setToolTip(QStringLiteral("Doble clic para renombrar · ojo = mostrar u ocultar"));
     layersLayout->addWidget(title);
     layersLayout->addWidget(m_layerList);
     auto* layerButtons = new QWidget(m_layersPanel);
@@ -275,7 +414,7 @@ void MainWindow::buildOverlays() {
         if (m_refreshingLayers)
             return;
         Layer& layer = *m_doc.layers[layerIndexForRow(m_layerList->row(item))];
-        layer.visible = item->checkState() == Qt::Checked;
+        layer.visible = item->data(Qt::UserRole).toBool();
         layer.name = item->text();
         m_canvas->update();
     });
@@ -365,6 +504,41 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
 
 // ---------------------------------------------------------------- colores y capas
 
+Theme MainWindow::resolveTheme() const {
+    const bool dark = m_mode == ThemeMode::Dark || (m_mode == ThemeMode::System && m_systemDark);
+    return dark ? darkTheme() : lightTheme();
+}
+
+void MainWindow::setThemeMode(ThemeMode mode) {
+    m_mode = mode;
+    QSettings().setValue(QStringLiteral("theme"), static_cast<int>(mode));
+    applyTheme(resolveTheme());
+}
+
+void MainWindow::applyTheme(const Theme& t) {
+    // Si los colores de dibujo siguen siendo los de fábrica, pasan a los de fábrica
+    // del tema nuevo (así la tinta no queda negra sobre papel oscuro). Si el usuario
+    // eligió otros, no se tocan.
+    if (m_colors[0] == m_theme.defaultInk)
+        m_colors[0] = t.defaultInk;
+    if (m_colors[1] == m_theme.defaultSecondary)
+        m_colors[1] = t.defaultSecondary;
+    m_theme = t;
+
+    QApplication::setPalette(paletteFor(t));
+    setStyleSheet(styleSheetFor(t));
+    m_canvas->setTheme(t);
+    for (auto& [button, name] : m_icons)
+        button->setIcon(themedIcon(name, t.ink));
+    m_layerDelegate->setTheme(t, themedIcon(QStringLiteral("eye"), t.ink),
+                              themedIcon(QStringLiteral("eye-off"), t.muted));
+    m_layerList->viewport()->update();
+    m_zoomLabel->setStyleSheet(QStringLiteral("color: %1; padding-left: 6px; font-size: 15px;")
+                                   .arg(mixColors(t.ink, t.paper, 0.3).name()));
+    m_canvas->setColor(m_colors[m_active]);
+    refreshSwatches();
+}
+
 void MainWindow::setActiveColor(int slot) {
     m_active = slot;
     m_canvas->setColor(m_colors[m_active]);
@@ -383,7 +557,7 @@ void MainWindow::chooseColor() {
 
 void MainWindow::refreshSwatches() {
     for (int i = 0; i < 2; ++i)
-        m_swatches[i]->setSwatch(m_colors[i], i == m_active);
+        m_swatches[i]->setSwatch(m_colors[i], i == m_active, m_theme.panel, m_theme.ink);
 }
 
 int MainWindow::layerIndexForRow(int row) const {
@@ -397,8 +571,8 @@ void MainWindow::refreshLayers() {
     for (int i = static_cast<int>(m_doc.layers.size()) - 1; i >= 0; --i) {
         const Layer& layer = *m_doc.layers[i];
         auto* item = new QListWidgetItem(layer.name, m_layerList);
-        item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsEditable);
-        item->setCheckState(layer.visible ? Qt::Checked : Qt::Unchecked);
+        item->setFlags(item->flags() | Qt::ItemIsEditable);
+        item->setData(Qt::UserRole, layer.visible);
     }
     m_layerList->setCurrentRow(layerIndexForRow(m_doc.current));
     m_refreshingLayers = false;

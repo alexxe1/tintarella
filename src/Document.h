@@ -88,5 +88,4 @@ private:
     std::optional<UndoStep> m_pending;
     std::vector<UndoStep> m_undo;
     std::vector<UndoStep> m_redo;
-    int m_layerCounter = 0;
 };
