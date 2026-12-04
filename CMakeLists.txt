@@ -13,6 +13,7 @@ add_executable(tintarella
     src/main.cpp
     src/Document.h src/Document.cpp
     src/Theme.h
+    src/I18n.h src/I18n.cpp
     src/Canvas.h src/Canvas.cpp
     src/MainWindow.h src/MainWindow.cpp
     resources/resources.qrc

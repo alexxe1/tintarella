@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include "I18n.h"
+
 #include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
@@ -29,6 +31,8 @@
 
 #include <algorithm>
 
+using i18n::T;
+
 namespace {
 
 constexpr int kButtonSize = 52;   // grandes, para acertarles con el lápiz
@@ -47,7 +51,13 @@ QToolButton:disabled { border-color: @disabled@; }
 QToolButton#round { border-radius: 26px; }
 QListWidget { background: @panel@; color: @ink@; border: none; outline: none; font-size: 16px; }
 QListWidget QLineEdit { background: @panel@; color: @ink@; border: 2px solid @border@; border-radius: 6px; }
-QSlider { min-height: 32px; }
+QToolButton#joinLeft { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+QToolButton#joinRight { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; }
+QSlider { min-height: 52px; }
+QSlider::groove:horizontal { height: 14px; background: @track@; border-radius: 7px; }
+QSlider::sub-page:horizontal { background: @accentStrong@; border-radius: 7px; }
+QSlider::handle:horizontal { width: 34px; height: 34px; margin: -12px 0; border-radius: 19px; background: @panel@; border: 2px solid @border@; }
+QSlider::handle:horizontal:pressed { background: @accent@; }
 )";
 
 QString styleSheetFor(const Theme& t) {
@@ -55,6 +65,7 @@ QString styleSheetFor(const Theme& t) {
     const std::pair<const char*, QColor> tokens[] = {
         {"@panel@", t.panel}, {"@ink@", t.ink}, {"@border@", t.border}, {"@hover@", t.hover},
         {"@pressed@", t.pressed}, {"@accent@", t.accent}, {"@disabled@", t.disabled},
+        {"@track@", t.track}, {"@accentStrong@", t.accentStrong},
     };
     for (const auto& [token, color] : tokens)
         s.replace(QLatin1String(token), color.name());
@@ -230,32 +241,32 @@ MainWindow::MainWindow(bool systemDark) {
 // ---------------------------------------------------------------- menús y atajos
 
 void MainWindow::buildMenus() {
-    QMenu* file = menuBar()->addMenu(QStringLiteral("&Archivo"));
-    file->addAction(QStringLiteral("Nuevo"), QKeySequence::New, this, &MainWindow::newDocument);
-    file->addAction(QStringLiteral("Abrir…"), QKeySequence::Open, this, &MainWindow::openDocument);
-    file->addAction(QStringLiteral("Guardar"), QKeySequence::Save, this, &MainWindow::saveDocument);
-    file->addAction(QStringLiteral("Guardar como…"), QKeySequence::SaveAs, this, &MainWindow::saveDocumentAs);
+    QMenu* file = menuBar()->addMenu(T("&File"));
+    file->addAction(T("New"), QKeySequence::New, this, &MainWindow::newDocument);
+    file->addAction(T("Open…"), QKeySequence::Open, this, &MainWindow::openDocument);
+    file->addAction(T("Save"), QKeySequence::Save, this, &MainWindow::saveDocument);
+    file->addAction(T("Save as…"), QKeySequence::SaveAs, this, &MainWindow::saveDocumentAs);
     file->addSeparator();
-    file->addAction(QStringLiteral("Exportar PNG…"), QKeySequence(QStringLiteral("Ctrl+Shift+E")),
+    file->addAction(T("Export PNG…"), QKeySequence(QStringLiteral("Ctrl+Shift+E")),
                     this, &MainWindow::exportPng);
     file->addSeparator();
-    file->addAction(QStringLiteral("Salir"), QKeySequence::Quit, this, &QWidget::close);
+    file->addAction(T("Quit"), QKeySequence::Quit, this, &QWidget::close);
 
-    QMenu* edit = menuBar()->addMenu(QStringLiteral("&Editar"));
-    edit->addAction(QStringLiteral("Deshacer"), QKeySequence::Undo, m_canvas, &Canvas::undo);
-    auto* redo = edit->addAction(QStringLiteral("Rehacer"), m_canvas, &Canvas::redo);
+    QMenu* edit = menuBar()->addMenu(T("&Edit"));
+    edit->addAction(T("Undo"), QKeySequence::Undo, m_canvas, &Canvas::undo);
+    auto* redo = edit->addAction(T("Redo"), m_canvas, &Canvas::redo);
     redo->setShortcuts({QKeySequence(QStringLiteral("Ctrl+Shift+Z")), QKeySequence(QStringLiteral("Ctrl+Y"))});
     edit->addSeparator();
-    edit->addAction(QStringLiteral("Pegar imagen"), QKeySequence::Paste, this, &MainWindow::paste);
+    edit->addAction(T("Paste image"), QKeySequence::Paste, this, &MainWindow::paste);
 
-    QMenu* view = menuBar()->addMenu(QStringLiteral("&Ver"));
-    QMenu* bgMenu = view->addMenu(QStringLiteral("Fondo"));
+    QMenu* view = menuBar()->addMenu(T("&View"));
+    QMenu* bgMenu = view->addMenu(T("Background"));
     auto* bgGroup = new QActionGroup(this);
     const std::pair<QString, Background> backgrounds[] = {
-        {QStringLiteral("Liso"), Background::Plain},
-        {QStringLiteral("Punteado"), Background::Dots},
-        {QStringLiteral("Cuadriculado"), Background::Grid},
-        {QStringLiteral("Rayado"), Background::Lines},
+        {T("Plain"), Background::Plain},
+        {T("Dots"), Background::Dots},
+        {T("Grid"), Background::Grid},
+        {T("Lines"), Background::Lines},
     };
     for (const auto& [name, bg] : backgrounds) {
         QAction* a = bgMenu->addAction(name, this, [this, bg] { m_canvas->setBackground(bg); });
@@ -263,12 +274,12 @@ void MainWindow::buildMenus() {
         a->setChecked(bg == Background::Dots);
         bgGroup->addAction(a);
     }
-    QMenu* themeMenu = view->addMenu(QStringLiteral("Tema"));
+    QMenu* themeMenu = view->addMenu(T("Theme"));
     auto* themeGroup = new QActionGroup(this);
     const std::pair<QString, ThemeMode> modes[] = {
-        {QStringLiteral("Según el sistema"), ThemeMode::System},
-        {QStringLiteral("Claro"), ThemeMode::Light},
-        {QStringLiteral("Oscuro"), ThemeMode::Dark},
+        {T("Follow system"), ThemeMode::System},
+        {T("Light"), ThemeMode::Light},
+        {T("Dark"), ThemeMode::Dark},
     };
     for (const auto& [name, mode] : modes) {
         QAction* a = themeMenu->addAction(name, this, [this, mode] { setThemeMode(mode); });
@@ -276,15 +287,31 @@ void MainWindow::buildMenus() {
         a->setChecked(mode == m_mode);
         themeGroup->addAction(a);
     }
+    QMenu* langMenu = view->addMenu(T("Language"));
+    auto* langGroup = new QActionGroup(this);
+    const std::pair<QString, QString> languages[] = {
+        {QStringLiteral("English"), QStringLiteral("en")},
+        {QStringLiteral("Español"), QStringLiteral("es")},
+    };
+    for (const auto& [name, code] : languages) {
+        QAction* a = langMenu->addAction(name, this, [this, code] {
+            QSettings().setValue(QStringLiteral("language"), code);
+            QMessageBox::information(this, T("Language"), T("Restart Tintarella to apply the language change."));
+        });
+        a->setCheckable(true);
+        a->setChecked(code == i18n::language());
+        langGroup->addAction(a);
+    }
     view->addAction(QStringLiteral("Zoom 100%"), QKeySequence(QStringLiteral("Ctrl+0")),
                     m_canvas, &Canvas::resetZoom);
 
-    QMenu* about = menuBar()->addMenu(QStringLiteral("Acerca &de"));
-    about->addAction(QStringLiteral("Acerca de Tintarella"), this, [this] {
+    QMenu* about = menuBar()->addMenu(T("&About"));
+    about->addAction(T("About Tintarella"), this, [this] {
         QMessageBox::about(this, QStringLiteral("Tintarella"),
-            QStringLiteral("<b>Tintarella 0.1</b><br>Cuaderno raster para tableta gráfica.<br><br>"
-                           "Espacio: mover · Ctrl+Espacio: zoom · Shift: línea recta<br>"
-                           "B: pincel · E: goma · I: cuentagotas · H: mano · X: alternar color activo"));
+            QStringLiteral("<b>Tintarella 0.1</b><br>%1<br><br>%2<br>%3")
+                .arg(T("Raster notebook for graphics tablets."),
+                     T("Space: pan · Ctrl+Space: zoom · Shift: straight line"),
+                     T("B: brush · E: eraser · I: eyedropper · H: hand · X: toggle active color")));
     });
 
     // Atajos de herramientas, activos en toda la ventana.
@@ -341,7 +368,7 @@ void MainWindow::addToolButton(QWidget* panel, const QString& icon, const QStrin
 }
 
 void MainWindow::addDisabledButton(QWidget* panel, const QString& icon, const QString& tip) {
-    QToolButton* b = makeButton(icon, tip + QStringLiteral(" (próximamente)"), panel);
+    QToolButton* b = makeButton(icon, tip + T(" (coming soon)"), panel);
     b->setEnabled(false);
 }
 
@@ -353,8 +380,8 @@ void MainWindow::buildOverlays() {
         m_swatches[i]->setFixedSize(kButtonSize, kButtonSize);
         m_swatches[i]->setFocusPolicy(Qt::NoFocus);
         m_swatches[i]->setToolTip(i == 0
-            ? QStringLiteral("Color principal. Tocalo para usarlo; si ya está en uso, tocalo para cambiarlo")
-            : QStringLiteral("Color secundario (X alterna). Tocalo para usarlo; si ya está en uso, tocalo para cambiarlo"));
+            ? T("Primary color. Tap to use it; if it is already in use, tap to change it")
+            : T("Secondary color (X toggles). Tap to use it; if it is already in use, tap to change it"));
         m_colorsPanel->layout()->addWidget(m_swatches[i]);
         connect(m_swatches[i], &QToolButton::clicked, this, [this, i] {
             if (m_active == i)
@@ -366,18 +393,18 @@ void MainWindow::buildOverlays() {
 
     // Herramientas
     m_toolsPanel = makePanel();
-    addDisabledButton(m_toolsPanel, QStringLiteral("select"), QStringLiteral("Selección"));
-    addToolButton(m_toolsPanel, QStringLiteral("brush"), QStringLiteral("Pincel (B)"), Tool::Brush);
-    addToolButton(m_toolsPanel, QStringLiteral("eraser"), QStringLiteral("Goma (E)"), Tool::Eraser);
-    addDisabledButton(m_toolsPanel, QStringLiteral("fill"), QStringLiteral("Relleno"));
-    addDisabledButton(m_toolsPanel, QStringLiteral("shapes"), QStringLiteral("Formas"));
-    addToolButton(m_toolsPanel, QStringLiteral("eyedropper"), QStringLiteral("Cuentagotas (I)"), Tool::Eyedropper);
-    addDisabledButton(m_toolsPanel, QStringLiteral("lasso"), QStringLiteral("Lazo"));
-    addToolButton(m_toolsPanel, QStringLiteral("hand"), QStringLiteral("Mano (H o mantener Espacio)"), Tool::Hand);
+    addDisabledButton(m_toolsPanel, QStringLiteral("select"), T("Selection"));
+    addToolButton(m_toolsPanel, QStringLiteral("brush"), T("Brush (B)"), Tool::Brush);
+    addToolButton(m_toolsPanel, QStringLiteral("eraser"), T("Eraser (E)"), Tool::Eraser);
+    addDisabledButton(m_toolsPanel, QStringLiteral("fill"), T("Fill"));
+    addDisabledButton(m_toolsPanel, QStringLiteral("shapes"), T("Shapes"));
+    addToolButton(m_toolsPanel, QStringLiteral("eyedropper"), T("Eyedropper (I)"), Tool::Eyedropper);
+    addDisabledButton(m_toolsPanel, QStringLiteral("lasso"), T("Lasso"));
+    addToolButton(m_toolsPanel, QStringLiteral("hand"), T("Hand (H or hold Space)"), Tool::Hand);
 
     // Botón de capas + panel desplegable
     m_layersButtonPanel = makePanel();
-    QToolButton* layersButton = makeButton(QStringLiteral("layers"), QStringLiteral("Capas"), m_layersButtonPanel);
+    QToolButton* layersButton = makeButton(QStringLiteral("layers"), T("Layers"), m_layersButtonPanel);
     layersButton->setCheckable(true);
 
     m_layersPanel = new QFrame(m_canvas);
@@ -385,21 +412,24 @@ void MainWindow::buildOverlays() {
     m_layersPanel->setAttribute(Qt::WA_NoMousePropagation);
     auto* layersLayout = new QVBoxLayout(m_layersPanel);
     layersLayout->setContentsMargins(10, 10, 10, 10);
-    auto* title = new QLabel(QStringLiteral("<b>Capas</b>"), m_layersPanel);
+    auto* title = new QLabel(QStringLiteral("<b>%1</b>").arg(T("Layers")), m_layersPanel);
     title->setStyleSheet(QStringLiteral("font-size: 18px;"));
     m_layerList = new QListWidget(m_layersPanel);
     m_layerDelegate = new LayerDelegate(m_layerList);
     m_layerList->setItemDelegate(m_layerDelegate);
     m_layerList->setMouseTracking(true);   // para resaltar la fila bajo el puntero
-    m_layerList->setToolTip(QStringLiteral("Doble clic para renombrar · ojo = mostrar u ocultar"));
+    m_layerList->setToolTip(T("Double-click to rename · eye = show or hide"));
     layersLayout->addWidget(title);
     layersLayout->addWidget(m_layerList);
     auto* layerButtons = new QWidget(m_layersPanel);
     layerButtons->setLayout(new QHBoxLayout);
     layerButtons->layout()->setContentsMargins(0, 0, 0, 0);
-    QToolButton* addLayer = makeButton(QStringLiteral("plus"), QStringLiteral("Nueva capa"), layerButtons);
-    QToolButton* removeLayer = makeButton(QStringLiteral("minus"), QStringLiteral("Borrar capa"), layerButtons);
-    static_cast<QHBoxLayout*>(layerButtons->layout())->insertStretch(1);
+    QToolButton* addLayer = makeButton(QStringLiteral("plus"), T("New layer"), layerButtons);
+    QToolButton* removeLayer = makeButton(QStringLiteral("minus"), T("Delete layer"), layerButtons);
+    addLayer->setObjectName(QStringLiteral("joinLeft"));    // dos botones pegados, como uno solo
+    removeLayer->setObjectName(QStringLiteral("joinRight"));
+    layerButtons->layout()->setSpacing(0);
+    static_cast<QHBoxLayout*>(layerButtons->layout())->addStretch();
     layersLayout->addWidget(layerButtons);
     m_layersPanel->hide();
 
@@ -432,8 +462,8 @@ void MainWindow::buildOverlays() {
     m_zoomPanel->setAttribute(Qt::WA_NoMousePropagation);
     auto* zoomLayout = new QHBoxLayout(m_zoomPanel);
     zoomLayout->setContentsMargins(0, 0, 0, 0);
-    QToolButton* zoomOut = makeButton(QStringLiteral("zoom-out"), QStringLiteral("Alejar"), m_zoomPanel);
-    QToolButton* zoomIn = makeButton(QStringLiteral("zoom-in"), QStringLiteral("Acercar"), m_zoomPanel);
+    QToolButton* zoomOut = makeButton(QStringLiteral("zoom-out"), T("Zoom out"), m_zoomPanel);
+    QToolButton* zoomIn = makeButton(QStringLiteral("zoom-in"), T("Zoom in"), m_zoomPanel);
     zoomOut->setObjectName(QStringLiteral("round"));
     zoomIn->setObjectName(QStringLiteral("round"));
     m_zoomLabel = new QLabel(QStringLiteral("100%"), m_zoomPanel);
@@ -473,8 +503,10 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
     popup->setAttribute(Qt::WA_DeleteOnClose);
     popup->setObjectName(QStringLiteral("panel"));
     auto* form = new QFormLayout(popup);
-    form->setContentsMargins(16, 14, 16, 14);
-    form->setHorizontalSpacing(14);
+    form->setContentsMargins(22, 18, 22, 18);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    form->setHorizontalSpacing(18);
+    form->setVerticalSpacing(14);
 
     auto addSlider = [&](const QString& label, int min, int max, int value,
                          const QString& suffix, auto onChange) {
@@ -484,9 +516,9 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
         auto* slider = new QSlider(Qt::Horizontal, row);
         slider->setRange(min, max);
         slider->setValue(value);
-        slider->setMinimumWidth(220);
+        slider->setMinimumWidth(340);
         auto* valueLabel = new QLabel(QString::number(value) + suffix, row);
-        valueLabel->setMinimumWidth(52);
+        valueLabel->setMinimumWidth(70);
         layout->addWidget(slider);
         layout->addWidget(valueLabel);
         connect(slider, &QSlider::valueChanged, popup, [valueLabel, suffix, onChange](int v) {
@@ -497,12 +529,12 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
     };
 
     if (tool == Tool::Brush) {
-        addSlider(QStringLiteral("Tamaño"), 1, 200, m_canvas->brushSize(), QStringLiteral(" px"),
+        addSlider(T("Size"), 1, 200, m_canvas->brushSize(), QStringLiteral(" px"),
                   [this](int v) { m_canvas->setBrushSize(v); });
-        addSlider(QStringLiteral("Suavizado"), 0, 100, qRound(m_canvas->smoothing() * 100), QStringLiteral(" %"),
+        addSlider(T("Smoothing"), 0, 100, qRound(m_canvas->smoothing() * 100), QStringLiteral(" %"),
                   [this](int v) { m_canvas->setSmoothing(v / 100.0); });
     } else {
-        addSlider(QStringLiteral("Tamaño"), 1, 300, m_canvas->eraserSize(), QStringLiteral(" px"),
+        addSlider(T("Size"), 1, 300, m_canvas->eraserSize(), QStringLiteral(" px"),
                   [this](int v) { m_canvas->setEraserSize(v); });
     }
 
@@ -555,7 +587,7 @@ void MainWindow::setActiveColor(int slot) {
 
 // Cambia el color activo (el principal o el secundario, el que esté en uso).
 void MainWindow::chooseColor() {
-    const QColor c = QColorDialog::getColor(m_colors[m_active], this, QStringLiteral("Elegir color"));
+    const QColor c = QColorDialog::getColor(m_colors[m_active], this, T("Choose color"));
     if (!c.isValid())
         return;
     m_colors[m_active] = c;
@@ -596,11 +628,11 @@ void MainWindow::paste() {
 
 void MainWindow::exportPng() {
     if (m_doc.bounds().isNull()) {
-        QMessageBox::information(this, QStringLiteral("Exportar"), QStringLiteral("El lienzo está vacío."));
+        QMessageBox::information(this, T("Export"), T("The canvas is empty."));
         return;
     }
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exportar PNG"),
-                                                QStringLiteral("apunte.png"), QStringLiteral("PNG (*.png)"));
+    QString path = QFileDialog::getSaveFileName(this, T("Export PNG"),
+                                                T("untitled") + QStringLiteral(".png"), QStringLiteral("PNG (*.png)"));
     if (path.isEmpty())
         return;
     if (!path.endsWith(QStringLiteral(".png"), Qt::CaseInsensitive))
@@ -611,11 +643,11 @@ void MainWindow::exportPng() {
 // ---------------------------------------------------------------- archivos
 
 namespace {
-const QString kFileFilter = QStringLiteral("Cuaderno de Tintarella (*.tnt)");
+QString fileFilter() { return T("Tintarella notebook (*.tnt)"); }
 }
 
 void MainWindow::updateTitle() {
-    const QString name = m_path.isEmpty() ? QStringLiteral("Sin título") : QFileInfo(m_path).completeBaseName();
+    const QString name = m_path.isEmpty() ? T("Untitled") : QFileInfo(m_path).completeBaseName();
     const bool dirty = m_doc.revision() != m_savedRevision;
     setWindowTitle(QStringLiteral("%1%2 — Tintarella").arg(dirty ? QStringLiteral("• ") : QString(), name));
 }
@@ -624,8 +656,8 @@ bool MainWindow::maybeSave() {
     if (m_doc.revision() == m_savedRevision)
         return true;
     const auto answer = QMessageBox::question(
-        this, QStringLiteral("Cambios sin guardar"),
-        QStringLiteral("Hay cambios sin guardar. ¿Querés guardarlos?"),
+        this, T("Unsaved changes"),
+        T("There are unsaved changes. Do you want to save them?"),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
     if (answer == QMessageBox::Save)
         return saveDocument();
@@ -655,12 +687,12 @@ void MainWindow::openDocument() {
         return;
     const QString dir = m_path.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
                                          : QFileInfo(m_path).absolutePath();
-    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Abrir"), dir, kFileFilter);
+    const QString path = QFileDialog::getOpenFileName(this, T("Open"), dir, fileFilter());
     if (path.isEmpty())
         return;
     QString error;
     if (!m_doc.load(path, &error)) {
-        QMessageBox::warning(this, QStringLiteral("No se pudo abrir"), error);
+        QMessageBox::warning(this, T("Could not open"), error);
         return;
     }
     m_path = path;
@@ -673,7 +705,7 @@ void MainWindow::openDocument() {
 bool MainWindow::writeTo(const QString& path) {
     QString error;
     if (!m_doc.save(path, &error)) {
-        QMessageBox::warning(this, QStringLiteral("No se pudo guardar"), error);
+        QMessageBox::warning(this, T("Could not save"), error);
         return false;
     }
     m_path = path;
@@ -688,9 +720,9 @@ bool MainWindow::saveDocument() {
 
 bool MainWindow::saveDocumentAs() {
     const QString start = m_path.isEmpty()
-        ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QStringLiteral("/apunte.tnt")
+        ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QStringLiteral("/") + T("untitled") + QStringLiteral(".tnt")
         : m_path;
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Guardar como"), start, kFileFilter);
+    QString path = QFileDialog::getSaveFileName(this, T("Save as"), start, fileFilter());
     if (path.isEmpty())
         return false;
     if (!path.endsWith(QStringLiteral(".tnt"), Qt::CaseInsensitive))

@@ -1,6 +1,11 @@
+#include "I18n.h"
 #include "MainWindow.h"
 
 #include <QApplication>
+#include <QLibraryInfo>
+#include <QLocale>
+#include <QSettings>
+#include <QTranslator>
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
@@ -10,6 +15,16 @@ int main(int argc, char* argv[]) {
     QApplication::setOrganizationName(QStringLiteral("Tintarella"));
     QApplication::setApplicationName(QStringLiteral("Tintarella"));
     QApplication::setStyle(QStringLiteral("Fusion"));   // respeta bien las paletas propias
+
+    // Idioma: inglés por defecto. También se carga la traducción de Qt (botones
+    // estándar de los diálogos), si está instalada en el sistema.
+    const QString language = QSettings().value(QStringLiteral("language"), QStringLiteral("en")).toString();
+    i18n::setLanguage(language);
+    QTranslator qtTranslator;
+    if (language != QStringLiteral("en")
+        && qtTranslator.load(QLocale(language), QStringLiteral("qtbase"), QStringLiteral("_"),
+                             QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+        QApplication::installTranslator(&qtTranslator);
 
     MainWindow window(systemDark);
     window.show();

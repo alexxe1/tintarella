@@ -1,5 +1,7 @@
 #include "Canvas.h"
 
+#include "I18n.h"
+
 #include <QApplication>
 #include <QKeyEvent>
 #include <QPainter>
@@ -9,6 +11,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+
+using i18n::T;
 
 namespace {
 
@@ -550,7 +554,7 @@ void Canvas::pasteImage(const QImage& source) {
     const QRect target(QPoint(qRound(center.x() - img.width() / 2.0),
                               qRound(center.y() - img.height() / 2.0)), img.size());
 
-    m_doc->addLayer(QStringLiteral("Imagen"));
+    m_doc->addLayer(T("Image"));
     m_doc->beginStroke();
     Layer& layer = m_doc->currentLayer();
     const TileKey t0 = tileAt(target.topLeft());

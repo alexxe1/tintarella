@@ -14,4 +14,7 @@
   <file alias="minus.svg">icons/minus.svg</file>
   <file alias="eye.svg">icons/eye.svg</file>
   <file alias="eye-off.svg">icons/eye-off.svg</file>
-</qresource></RCC>
+</qresource><qresource prefix="/i18n">
+  <file alias="es.json">i18n/es.json</file>
+</qresource>
+</RCC>

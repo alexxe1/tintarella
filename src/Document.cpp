@@ -1,5 +1,7 @@
 #include "Document.h"
 
+#include "I18n.h"
+
 #include <QBuffer>
 #include <QDataStream>
 #include <QFile>
@@ -7,6 +9,8 @@
 #include <QSaveFile>
 
 #include <algorithm>
+
+using i18n::T;
 
 namespace {
 
@@ -67,7 +71,7 @@ int Document::addLayer(const QString& name) {
     // Nombre automático: el número más bajo que no esté en uso (Capa 1, Capa 2…).
     // Así, al borrar una capa su número se reutiliza en vez de seguir de largo.
     for (int n = 1; layer->name.isEmpty(); ++n) {
-        const QString candidate = QStringLiteral("Capa %1").arg(n);
+        const QString candidate = T("Layer %1").arg(n);
         const bool used = std::any_of(layers.begin(), layers.end(),
                                       [&](const auto& l) { return l->name == candidate; });
         if (!used)
@@ -251,7 +255,7 @@ bool Document::save(const QString& path, QString* error) const {
     }
 
     if (out.status() != QDataStream::Ok)
-        return fail(QStringLiteral("Error al escribir los datos."));
+        return fail(T("Error writing the data."));
     if (!file.commit())
         return fail(file.errorString());
     return true;
@@ -274,11 +278,11 @@ bool Document::load(const QString& path, QString* error) {
     qint32 layerCount = 0, currentLayer = 0;
     in >> magic >> version >> layerCount >> currentLayer;
     if (in.status() != QDataStream::Ok || magic != kMagic)
-        return fail(QStringLiteral("No es un archivo de Tintarella."));
+        return fail(T("Not a Tintarella file."));
     if (version > kFormatVersion)
-        return fail(QStringLiteral("El archivo es de una versión más nueva de Tintarella."));
+        return fail(T("The file was made with a newer version of Tintarella."));
     if (layerCount < 1 || layerCount > 10000)
-        return fail(QStringLiteral("El archivo está dañado."));
+        return fail(T("The file is damaged."));
 
     // Se lee todo a una lista aparte: si falla, el documento actual no se toca.
     std::vector<std::shared_ptr<Layer>> loaded;
@@ -287,7 +291,7 @@ bool Document::load(const QString& path, QString* error) {
         qint32 tileCount = 0;
         in >> layer->name >> layer->visible >> layer->opacity >> tileCount;
         if (in.status() != QDataStream::Ok || tileCount < 0)
-            return fail(QStringLiteral("El archivo está dañado."));
+            return fail(T("The file is damaged."));
         for (qint32 t = 0; t < tileCount; ++t) {
             qint32 x = 0, y = 0;
             QByteArray png;
@@ -295,7 +299,7 @@ bool Document::load(const QString& path, QString* error) {
             QImage img;
             if (in.status() != QDataStream::Ok || !img.loadFromData(png, "PNG")
                 || img.size() != QSize(kTileSize, kTileSize))
-                return fail(QStringLiteral("El archivo está dañado."));
+                return fail(T("The file is damaged."));
             layer->tiles.emplace(TileKey{x, y}, img.convertToFormat(QImage::Format_ARGB32_Premultiplied));
         }
         loaded.push_back(std::move(layer));
