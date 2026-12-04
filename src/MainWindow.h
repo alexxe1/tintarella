@@ -106,6 +106,7 @@ private:
     QFrame* m_toolsPanel = nullptr;
     QFrame* m_layersButtonPanel = nullptr;
     QFrame* m_layersPanel = nullptr;
+    QFrame* m_floatPanel = nullptr;   // ✓ / ✕ mientras hay una imagen flotante
     QWidget* m_zoomPanel = nullptr;
     QLabel* m_zoomLabel = nullptr;
 

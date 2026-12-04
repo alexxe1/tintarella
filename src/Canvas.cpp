@@ -20,6 +20,8 @@ constexpr double kMinZoom = 0.05;
 constexpr double kMaxZoom = 32.0;
 constexpr double kSnapDegrees = 15.0;          // ángulos de la línea con Shift
 constexpr double kMaxSmoothingMs = 150.0;      // retraso con suavizado al máximo
+constexpr double kHandleHit = 30.0;            // radio (px de pantalla) para agarrar una esquina
+constexpr double kHandleSize = 22.0;
 constexpr double kPatternSpacing = 32.0;       // separación del fondo (px del lienzo)
 
 } // namespace
@@ -65,6 +67,8 @@ void Canvas::setTheme(const Theme& theme) {
     m_paper = theme.paper;
     m_dotColor = theme.dots;
     m_lineColor = theme.lines;
+    m_accent = theme.accentStrong;
+    m_handleFill = theme.panel;
     update();
 }
 
@@ -181,6 +185,20 @@ void Canvas::paintEvent(QPaintEvent* event) {
     p.setOpacity(1.0);
     p.setRenderHint(QPainter::Antialiasing);
 
+    // Imagen flotante: la imagen, un marco punteado y una manija grande en cada esquina
+    if (m_floating) {
+        const QRectF r = floatWidgetRect();
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.drawImage(r, m_floatImage);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(m_accent, 2, Qt::DashLine));
+        p.drawRect(r);
+        p.setPen(QPen(m_accent, 2.5));
+        p.setBrush(m_handleFill);
+        for (const QPointF& c : {r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()})
+            p.drawRoundedRect(QRectF(c.x() - kHandleSize / 2, c.y() - kHandleSize / 2, kHandleSize, kHandleSize), 6, 6);
+    }
+
     // Vista previa de la línea recta
     if (m_drag == Drag::Line) {
         const QColor c = m_erasing ? QColor(200, 200, 200, 160) : m_color;
@@ -189,7 +207,7 @@ void Canvas::paintEvent(QPaintEvent* event) {
     }
 
     // Contorno del pincel
-    const bool painting = m_tool == Tool::Brush || m_tool == Tool::Eraser;
+    const bool painting = (m_tool == Tool::Brush || m_tool == Tool::Eraser) && !m_floating;
     if (m_hoverValid && painting && !m_spaceHeld && (m_drag == Drag::None || m_drag == Drag::Paint)) {
         const bool erasing = m_drag == Drag::Paint ? m_erasing : m_tool == Tool::Eraser;
         const int size = erasing ? m_eraserSize : m_brushSize;
@@ -323,6 +341,16 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
     } else if (m_spaceHeld || m_tool == Tool::Hand || button == Qt::MiddleButton) {
         m_drag = Drag::Pan;
         m_dragAnchor = toCanvas(pos);
+    } else if (m_floating && button == Qt::LeftButton) {
+        const Grab grab = floatHit(pos);
+        if (grab == Grab::None) {
+            commitFloating();   // tocar afuera confirma la imagen
+        } else {
+            m_drag = Drag::Float;
+            m_floatGrab = grab;
+            m_floatPress = toCanvas(pos);
+            m_floatStartRect = m_floatRect;
+        }
     } else if (button == Qt::RightButton || m_tool == Tool::Eyedropper) {
         pickColor(pos);
     } else if (button == Qt::LeftButton) {
@@ -371,6 +399,29 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
         m_origin = m_dragAnchor - m_pressPos / m_zoom;
         update();
         emit zoomChanged(m_zoom);
+        break;
+    }
+    case Drag::Float: {
+        const QPointF cur = toCanvas(pos);
+        if (m_floatGrab == Grab::Move) {
+            m_floatRect = m_floatStartRect.translated(cur - m_floatPress);
+        } else {
+            // Se escala desde la esquina opuesta, que queda fija.
+            const bool right = m_floatGrab == Grab::TopRight || m_floatGrab == Grab::BottomRight;
+            const bool bottom = m_floatGrab == Grab::BottomLeft || m_floatGrab == Grab::BottomRight;
+            const QPointF anchor(right ? m_floatStartRect.left() : m_floatStartRect.right(),
+                                 bottom ? m_floatStartRect.top() : m_floatStartRect.bottom());
+            double w = std::max(8.0, (right ? 1 : -1) * (cur.x() - anchor.x()));
+            double h = std::max(8.0, (bottom ? 1 : -1) * (cur.y() - anchor.y()));
+            if (!(QApplication::keyboardModifiers() & Qt::ShiftModifier)) {
+                // Mantiene la proporción (con Shift se deforma libremente).
+                const double s = std::max(w / m_floatStartRect.width(), h / m_floatStartRect.height());
+                w = m_floatStartRect.width() * s;
+                h = m_floatStartRect.height() * s;
+            }
+            m_floatRect = QRectF(right ? anchor.x() : anchor.x() - w, bottom ? anchor.y() : anchor.y() - h, w, h);
+        }
+        update();
         break;
     }
     case Drag::None:
@@ -423,6 +474,41 @@ void Canvas::setHover(QPointF pos, bool valid) {
         dirty |= ringRect();
     if (!dirty.isNull())
         update(dirty);
+    if (valid && m_floating && m_drag == Drag::None) {
+        switch (floatHit(pos)) {
+        case Grab::TopLeft:
+        case Grab::BottomRight: setCursor(Qt::SizeFDiagCursor); break;
+        case Grab::TopRight:
+        case Grab::BottomLeft: setCursor(Qt::SizeBDiagCursor); break;
+        case Grab::Move: setCursor(Qt::SizeAllCursor); break;
+        case Grab::None: setCursor(Qt::CrossCursor); break;
+        }
+    }
+}
+
+QRectF Canvas::floatWidgetRect() const {
+    return QRectF(toWidget(m_floatRect.topLeft()), toWidget(m_floatRect.bottomRight()));
+}
+
+// Esquinas primero (con un radio grande, pensado para el lápiz), después el interior.
+Canvas::Grab Canvas::floatHit(QPointF w) const {
+    const QRectF r = floatWidgetRect();
+    const std::pair<Grab, QPointF> corners[] = {
+        {Grab::TopLeft, r.topLeft()}, {Grab::TopRight, r.topRight()},
+        {Grab::BottomLeft, r.bottomLeft()}, {Grab::BottomRight, r.bottomRight()},
+    };
+    Grab best = Grab::None;
+    double bestDist = kHandleHit;
+    for (const auto& [grab, corner] : corners) {
+        const double d = QLineF(w, corner).length();
+        if (d < bestDist) {
+            bestDist = d;
+            best = grab;
+        }
+    }
+    if (best != Grab::None)
+        return best;
+    return r.contains(w) ? Grab::Move : Grab::None;
 }
 
 // ---------------------------------------------------------------- eventos Qt
@@ -501,6 +587,16 @@ void Canvas::wheelEvent(QWheelEvent* event) {
 }
 
 void Canvas::keyPressEvent(QKeyEvent* event) {
+    if (m_floating && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+        commitFloating();
+        event->accept();
+        return;
+    }
+    if (m_floating && event->key() == Qt::Key_Escape) {
+        cancelFloating();
+        event->accept();
+        return;
+    }
     if (event->key() == Qt::Key_Space) {
         if (!event->isAutoRepeat()) {
             m_spaceHeld = true;
@@ -552,14 +648,44 @@ void Canvas::focusOutEvent(QFocusEvent* event) {
 // ---------------------------------------------------------------- acciones
 
 void Canvas::pasteImage(const QImage& source) {
-    QImage img = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    const QSize maxSize = (QSizeF(size()) / m_zoom * 0.8).toSize();
-    if (img.width() > maxSize.width() || img.height() > maxSize.height())
-        img = img.scaled(maxSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    commitFloating();   // si ya había una imagen flotando, se confirma antes
+    m_floatImage = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 
+    // Entra en pantalla: como mucho el 80% de la vista, centrada. Se conserva la
+    // imagen original, así que al agrandarla después no se pierde calidad.
+    QSizeF size = m_floatImage.size();
+    const QSizeF maxSize = QSizeF(this->size()) / m_zoom * 0.8;
+    if (size.width() > maxSize.width() || size.height() > maxSize.height())
+        size.scale(maxSize, Qt::KeepAspectRatio);
     const QPointF center = toCanvas(QRectF(rect()).center());
-    const QRect target(QPoint(qRound(center.x() - img.width() / 2.0),
-                              qRound(center.y() - img.height() / 2.0)), img.size());
+    m_floatRect = QRectF(center.x() - size.width() / 2, center.y() - size.height() / 2, size.width(), size.height());
+    m_floating = true;
+    emit floatingChanged(true);
+    update();
+}
+
+void Canvas::cancelFloating() {
+    if (!m_floating)
+        return;
+    m_floating = false;
+    m_floatImage = QImage();
+    if (m_drag == Drag::Float)
+        m_drag = Drag::None;
+    updateCursor();
+    emit floatingChanged(false);
+    update();
+}
+
+// Pasa la imagen flotante a píxeles: capa nueva, con el tamaño y la posición actuales.
+void Canvas::commitFloating() {
+    if (!m_floating)
+        return;
+    const QRect target(qRound(m_floatRect.x()), qRound(m_floatRect.y()),
+                       std::max(1, qRound(m_floatRect.width())), std::max(1, qRound(m_floatRect.height())));
+    QImage img = m_floatImage.size() == target.size()
+        ? m_floatImage
+        : m_floatImage.scaled(target.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    cancelFloating();   // limpia el estado flotante (y avisa a la interfaz)
 
     m_doc->addLayer(T("Image"));
     m_doc->beginStroke();
@@ -575,16 +701,17 @@ void Canvas::pasteImage(const QImage& source) {
         }
     }
     m_doc->endStroke();
+    emit layersChanged();
     update();
 }
 
 void Canvas::undo() {
-    if (m_drag == Drag::None && m_doc->undo())
+    if (m_drag == Drag::None && !m_floating && m_doc->undo())
         update();
 }
 
 void Canvas::redo() {
-    if (m_drag == Drag::None && m_doc->redo())
+    if (m_drag == Drag::None && !m_floating && m_doc->redo())
         update();
 }
 

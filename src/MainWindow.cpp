@@ -189,8 +189,7 @@ void ToolButton::paintEvent(QPaintEvent* event) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
     p.setBrush(palette().buttonText());
-    const double w = width(), h = height();
-    p.drawPolygon(QPolygonF({{w - 18, h - 13}, {w - 8, h - 13}, {w - 13, h - 7}}));   // ▼ chiquito
+    p.drawPolygon(QPolygonF({{8, 7}, {18, 7}, {13, 13}}));   // ▼ chiquito, arriba a la izquierda
 }
 
 void SwatchButton::paintEvent(QPaintEvent*) {
@@ -233,6 +232,12 @@ MainWindow::MainWindow(bool systemDark) {
         for (auto& [t, button] : m_toolButtons)
             button->setChecked(t == tool);
     });
+    connect(m_canvas, &Canvas::floatingChanged, this, [this](bool active) {
+        m_floatPanel->setVisible(active);
+        if (active)
+            layoutOverlays();
+    });
+    connect(m_canvas, &Canvas::layersChanged, this, &MainWindow::refreshLayers);
     connect(m_canvas, &Canvas::colorPicked, this, [this](const QColor& color) {
         m_colors[m_active] = color;   // el cuentagotas reemplaza el color activo
         refreshSwatches();
@@ -475,6 +480,14 @@ void MainWindow::buildOverlays() {
         m_canvas->update();
     });
 
+    // Confirmar / cancelar la imagen pegada (el lápiz no tiene Enter ni Esc a mano)
+    m_floatPanel = makePanel();
+    QToolButton* placeButton = makeButton(QStringLiteral("check"), T("Place image (Enter)"), m_floatPanel);
+    QToolButton* discardButton = makeButton(QStringLiteral("close"), T("Cancel (Esc)"), m_floatPanel);
+    connect(placeButton, &QToolButton::clicked, m_canvas, &Canvas::commitFloating);
+    connect(discardButton, &QToolButton::clicked, m_canvas, &Canvas::cancelFloating);
+    m_floatPanel->hide();
+
     // Zoom (abajo a la izquierda)
     m_zoomPanel = new QWidget(m_canvas);
     m_zoomPanel->setAttribute(Qt::WA_NoMousePropagation);
@@ -494,12 +507,13 @@ void MainWindow::buildOverlays() {
 void MainWindow::layoutOverlays() {
     const QSize s = m_canvas->size();
     for (QWidget* w : {static_cast<QWidget*>(m_colorsPanel), static_cast<QWidget*>(m_toolsPanel),
-                       static_cast<QWidget*>(m_layersButtonPanel), m_zoomPanel})
+                       static_cast<QWidget*>(m_layersButtonPanel), static_cast<QWidget*>(m_floatPanel), m_zoomPanel})
         w->adjustSize();
 
     m_colorsPanel->move(kMargin, kMargin);
     m_toolsPanel->move((s.width() - m_toolsPanel->width()) / 2, kMargin);
     m_layersButtonPanel->move(s.width() - m_layersButtonPanel->width() - kMargin, kMargin);
+    m_floatPanel->move((s.width() - m_floatPanel->width()) / 2, m_toolsPanel->geometry().bottom() + 14);
     m_zoomPanel->move(kMargin, s.height() - m_zoomPanel->height() - kMargin);
 
     const int panelWidth = 250;
@@ -689,11 +703,11 @@ void MainWindow::paste() {
     const QImage img = QApplication::clipboard()->image();
     if (img.isNull())
         return;
-    m_canvas->pasteImage(img);
-    refreshLayers();
+    m_canvas->pasteImage(img);   // queda flotando; la capa se crea al confirmar
 }
 
 void MainWindow::exportPng() {
+    m_canvas->commitFloating();
     if (m_doc.bounds().isNull()) {
         QMessageBox::information(this, T("Export"), T("The canvas is empty."));
         return;
@@ -720,6 +734,7 @@ void MainWindow::updateTitle() {
 }
 
 bool MainWindow::maybeSave() {
+    m_canvas->commitFloating();   // una imagen sin confirmar cuenta como cambio
     if (m_doc.revision() == m_savedRevision)
         return true;
     const auto answer = QMessageBox::question(
@@ -770,6 +785,7 @@ void MainWindow::openDocument() {
 }
 
 bool MainWindow::writeTo(const QString& path) {
+    m_canvas->commitFloating();
     QString error;
     if (!m_doc.save(path, &error)) {
         QMessageBox::warning(this, T("Could not save"), error);

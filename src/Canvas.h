@@ -39,7 +39,12 @@ public:
     void resetZoom();
     void fitContent();                  // centra la vista en lo dibujado (o la reinicia si está vacío)
 
-    void pasteImage(const QImage& image);   // crea una capa nueva con la imagen
+    // La imagen pegada queda "flotando": se puede mover y escalar. Recién al
+    // confirmarla (Enter, tocar afuera o el botón ✓) se pasa a píxeles en una capa nueva.
+    void pasteImage(const QImage& image);
+    bool hasFloating() const { return m_floating; }
+    void commitFloating();
+    void cancelFloating();
     void undo();
     void redo();
     void exportPng(const QString& path);
@@ -48,6 +53,8 @@ signals:
     void toolChanged(Tool tool);
     void colorPicked(const QColor& color);
     void zoomChanged(double zoom);
+    void floatingChanged(bool active);   // aparece o desaparece una imagen flotante
+    void layersChanged();                // se creó una capa desde el lienzo
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -63,7 +70,8 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
 
 private:
-    enum class Drag { None, Paint, Line, Pan, Zoom };
+    enum class Drag { None, Paint, Line, Pan, Zoom, Float };
+    enum class Grab { None, Move, TopLeft, TopRight, BottomLeft, BottomRight };
 
     // Vista: widget = (lienzo - origen) * zoom
     QPointF toCanvas(QPointF w) const { return w / m_zoom + m_origin; }
@@ -80,6 +88,8 @@ private:
     QPointF snappedLineEnd(QPointF canvasPos) const;
     void pickColor(QPointF widgetPos);
     void updateCursor();
+    Grab floatHit(QPointF widgetPos) const;   // qué parte de la imagen flotante está bajo el puntero
+    QRectF floatWidgetRect() const;
     void setHover(QPointF pos, bool valid);
     QRect ringRect() const;
     void drawBackground(QPainter& p, const QRectF& canvasArea);
@@ -90,6 +100,8 @@ private:
     QColor m_color{30, 30, 30};
     QColor m_paper = Qt::white;
     QColor m_dotColor{190, 190, 195};
+    QColor m_accent{162, 139, 242};   // marco de la imagen flotante
+    QColor m_handleFill = Qt::white;
     QColor m_lineColor{222, 225, 232};
     Background m_background = Background::Dots;
     int m_brushSize = 4;
@@ -118,6 +130,14 @@ private:
     // Línea recta con Shift
     QPointF m_lineStart, m_lineEnd;
     double m_linePressure = 1.0;
+
+    // Imagen pegada que todavía se puede mover y escalar
+    bool m_floating = false;
+    QImage m_floatImage;
+    QRectF m_floatRect;          // posición y tamaño en coordenadas del lienzo
+    QRectF m_floatStartRect;     // al empezar a arrastrar
+    QPointF m_floatPress;
+    Grab m_floatGrab = Grab::None;
 
     QPointF m_hoverPos;
     bool m_hoverValid = false;
