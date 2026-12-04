@@ -1,0 +1,116 @@
+#pragma once
+
+#include "Document.h"
+
+#include <QColor>
+#include <QElapsedTimer>
+#include <QTimer>
+#include <QWidget>
+
+enum class Tool { Brush, Eraser, Eyedropper, Hand };
+enum class Background { Plain, Dots, Grid, Lines };
+
+// Widget del lienzo: muestra el documento, maneja pan/zoom y convierte la
+// entrada del lápiz (o del mouse) en trazos.
+class Canvas : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit Canvas(Document* doc, QWidget* parent = nullptr);
+
+    Tool tool() const { return m_tool; }
+    void setTool(Tool tool);
+
+    QColor color() const { return m_color; }
+    void setColor(const QColor& color) { m_color = color; }
+
+    int brushSize() const { return m_brushSize; }
+    void setBrushSize(int px);
+    int eraserSize() const { return m_eraserSize; }
+    void setEraserSize(int px);
+    double smoothing() const { return m_smoothing; }
+    void setSmoothing(double amount);   // 0 = sin suavizado, 1 = máximo
+
+    void setBackground(Background bg);
+    double zoom() const { return m_zoom; }
+    void zoomStep(int direction);       // +1 acerca, -1 aleja (centrado)
+    void resetZoom();
+
+    void pasteImage(const QImage& image);   // crea una capa nueva con la imagen
+    void undo();
+    void redo();
+    void exportPng(const QString& path);
+
+signals:
+    void toolChanged(Tool tool);
+    void colorPicked(const QColor& color);
+    void zoomChanged(double zoom);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void tabletEvent(QTabletEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void keyReleaseEvent(QKeyEvent* event) override;
+    void enterEvent(QEnterEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
+
+private:
+    enum class Drag { None, Paint, Line, Pan, Zoom };
+
+    // Vista: widget = (lienzo - origen) * zoom
+    QPointF toCanvas(QPointF w) const { return w / m_zoom + m_origin; }
+    QPointF toWidget(QPointF c) const { return (c - m_origin) * m_zoom; }
+    void setZoomAt(double zoom, QPointF widgetAnchor);
+
+    void pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
+                     Qt::KeyboardModifiers mods, bool eraserTip);
+    void pointerMove(QPointF pos, double pressure);
+    void pointerUp();
+    void smoothStep();
+    void stampSegment(QPointF a, double pa, QPointF b, double pb);
+    double dabRadius(double pressure) const;
+    QPointF snappedLineEnd(QPointF canvasPos) const;
+    void pickColor(QPointF widgetPos);
+    void updateCursor();
+    void drawBackground(QPainter& p, const QRectF& canvasArea);
+
+    Document* m_doc;
+    Tool m_tool = Tool::Brush;
+    Tool m_prevTool = Tool::Brush;
+    QColor m_color{30, 30, 30};
+    QColor m_paper = Qt::white;
+    Background m_background = Background::Dots;
+    int m_brushSize = 4;
+    int m_eraserSize = 30;
+    double m_smoothing = 0.35;
+
+    QPointF m_origin;    // punto del lienzo que está en la esquina (0,0) del widget
+    double m_zoom = 1.0;
+
+    Drag m_drag = Drag::None;
+    bool m_spaceHeld = false;
+    bool m_tabletDown = false;
+    bool m_erasing = false;
+    QPointF m_pressPos;
+    QPointF m_dragAnchor;     // punto del lienzo que queda "pegado" al puntero
+    double m_dragStartZoom = 1.0;
+
+    // Trazo en curso (coordenadas del lienzo)
+    QPointF m_raw, m_smooth;
+    double m_rawPressure = 1.0, m_smoothPressure = 1.0;
+    double m_nextDabDistance = 0.0;
+    QTimer m_smoothTimer;
+    QElapsedTimer m_smoothClock;
+
+    // Línea recta con Shift
+    QPointF m_lineStart, m_lineEnd;
+    double m_linePressure = 1.0;
+
+    QPointF m_hoverPos;
+    bool m_hoverValid = false;
+};

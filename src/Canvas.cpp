@@ -1,0 +1,541 @@
+#include "Canvas.h"
+
+#include <QApplication>
+#include <QKeyEvent>
+#include <QPainter>
+#include <QPaintEvent>
+#include <QTabletEvent>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace {
+
+constexpr double kMinZoom = 0.05;
+constexpr double kMaxZoom = 32.0;
+constexpr double kSnapDegrees = 15.0;          // ángulos de la línea con Shift
+constexpr double kMaxSmoothingMs = 150.0;      // retraso con suavizado al máximo
+constexpr double kPatternSpacing = 32.0;       // separación del fondo (px del lienzo)
+
+} // namespace
+
+Canvas::Canvas(Document* doc, QWidget* parent)
+    : QWidget(parent), m_doc(doc) {
+    setAttribute(Qt::WA_OpaquePaintEvent);
+    setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
+    setTabletTracking(true);
+
+    // El suavizado avanza a ritmo fijo, independiente de cuántos eventos
+    // mande la tableta. Así el pincel sigue "alcanzando" al lápiz aunque se quede quieto.
+    m_smoothTimer.setTimerType(Qt::PreciseTimer);
+    m_smoothTimer.setInterval(4);
+    connect(&m_smoothTimer, &QTimer::timeout, this, &Canvas::smoothStep);
+
+    m_origin = QPointF(-200, -150);
+    updateCursor();
+}
+
+// ---------------------------------------------------------------- herramientas
+
+void Canvas::setTool(Tool tool) {
+    if (tool == Tool::Eyedropper && m_tool != Tool::Eyedropper)
+        m_prevTool = m_tool;
+    m_tool = tool;
+    updateCursor();
+    update();
+    emit toolChanged(tool);
+}
+
+void Canvas::setBrushSize(int px) { m_brushSize = std::clamp(px, 1, 500); update(); }
+void Canvas::setEraserSize(int px) { m_eraserSize = std::clamp(px, 1, 500); update(); }
+void Canvas::setSmoothing(double amount) { m_smoothing = std::clamp(amount, 0.0, 1.0); }
+
+void Canvas::setBackground(Background bg) {
+    m_background = bg;
+    update();
+}
+
+// ---------------------------------------------------------------- vista
+
+void Canvas::setZoomAt(double zoom, QPointF widgetAnchor) {
+    const QPointF anchor = toCanvas(widgetAnchor);
+    m_zoom = std::clamp(zoom, kMinZoom, kMaxZoom);
+    m_origin = anchor - widgetAnchor / m_zoom;
+    update();
+    emit zoomChanged(m_zoom);
+}
+
+void Canvas::zoomStep(int direction) {
+    setZoomAt(m_zoom * std::pow(1.25, direction), rect().center());
+}
+
+void Canvas::resetZoom() {
+    setZoomAt(1.0, rect().center());
+}
+
+// ---------------------------------------------------------------- dibujo en pantalla
+
+void Canvas::drawBackground(QPainter& p, const QRectF& area) {
+    if (m_background == Background::Plain)
+        return;
+
+    // Si el patrón queda muy apretado al alejar, se duplica la separación.
+    double spacing = kPatternSpacing;
+    while (spacing * m_zoom < 10.0)
+        spacing *= 2.0;
+
+    const double x0 = std::floor(area.left() / spacing) * spacing;
+    const double y0 = std::floor(area.top() / spacing) * spacing;
+
+    if (m_background == Background::Dots) {
+        const double dot = std::clamp(1.6 * m_zoom, 1.5, 4.0);
+        p.setPen(QPen(QColor(190, 190, 195), dot, Qt::SolidLine, Qt::RoundCap));
+        QPolygonF points;
+        for (double y = y0; y <= area.bottom() + spacing; y += spacing)
+            for (double x = x0; x <= area.right() + spacing; x += spacing)
+                points << toWidget({x, y});
+        p.drawPoints(points);
+        return;
+    }
+
+    p.setPen(QPen(QColor(222, 225, 232), 1));
+    for (double y = y0; y <= area.bottom() + spacing; y += spacing) {
+        const double wy = std::round(toWidget({0, y}).y()) + 0.5;
+        p.drawLine(QPointF(0, wy), QPointF(width(), wy));
+    }
+    if (m_background == Background::Grid) {
+        for (double x = x0; x <= area.right() + spacing; x += spacing) {
+            const double wx = std::round(toWidget({x, 0}).x()) + 0.5;
+            p.drawLine(QPointF(wx, 0), QPointF(wx, height()));
+        }
+    }
+}
+
+void Canvas::paintEvent(QPaintEvent* event) {
+    QPainter p(this);
+    const QRect dirty = event->rect();
+    p.fillRect(dirty, m_paper);
+    p.setClipRect(dirty);
+
+    const QRectF area(toCanvas(dirty.topLeft()), toCanvas(dirty.bottomRight() + QPoint(1, 1)));
+    drawBackground(p, area);
+
+    // Cada tile se dibuja en un rectángulo de píxeles enteros calculado a partir
+    // de sus esquinas, así tiles vecinos comparten borde y no aparecen rayitas.
+    p.setRenderHint(QPainter::SmoothPixmapTransform, m_zoom < 1.0);
+    const TileKey a = tileAt(area.topLeft().toPoint() - QPoint(1, 1));
+    const TileKey b = tileAt(area.bottomRight().toPoint() + QPoint(1, 1));
+    auto drawTile = [&](TileKey key, const QImage& img) {
+        const QRect r = tileRect(key);
+        const QPointF tl = toWidget(r.topLeft());
+        const QPointF br = toWidget(r.topLeft() + QPoint(kTileSize, kTileSize));
+        const QRect target(qRound(tl.x()), qRound(tl.y()),
+                           qRound(br.x()) - qRound(tl.x()), qRound(br.y()) - qRound(tl.y()));
+        if (target.intersects(dirty))
+            p.drawImage(target, img);
+    };
+    const long long rangeCount = static_cast<long long>(b.x - a.x + 1) * (b.y - a.y + 1);
+    for (const auto& layer : m_doc->layers) {
+        if (!layer->visible)
+            continue;
+        p.setOpacity(layer->opacity);
+        if (rangeCount <= static_cast<long long>(layer->tiles.size())) {
+            for (int ty = a.y; ty <= b.y; ++ty)
+                for (int tx = a.x; tx <= b.x; ++tx)
+                    if (const QImage* img = layer->tile({tx, ty}))
+                        drawTile({tx, ty}, *img);
+        } else {
+            for (const auto& [key, img] : layer->tiles)
+                if (key.x >= a.x && key.x <= b.x && key.y >= a.y && key.y <= b.y)
+                    drawTile(key, img);
+        }
+    }
+    p.setOpacity(1.0);
+    p.setRenderHint(QPainter::Antialiasing);
+
+    // Vista previa de la línea recta
+    if (m_drag == Drag::Line) {
+        const QColor c = m_erasing ? QColor(200, 200, 200, 160) : m_color;
+        p.setPen(QPen(c, 2.0 * dabRadius(m_linePressure) * m_zoom, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(toWidget(m_lineStart), toWidget(m_lineEnd));
+    }
+
+    // Contorno del pincel
+    const bool painting = m_tool == Tool::Brush || m_tool == Tool::Eraser;
+    if (m_hoverValid && painting && !m_spaceHeld && (m_drag == Drag::None || m_drag == Drag::Paint)) {
+        const bool erasing = m_drag == Drag::Paint ? m_erasing : m_tool == Tool::Eraser;
+        const int size = erasing ? m_eraserSize : m_brushSize;
+        const double r = size / 2.0 * m_zoom;
+        if (r > 3.0) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(255, 255, 255, 200), 3));
+            p.drawEllipse(m_hoverPos, r, r);
+            p.setPen(QPen(QColor(40, 40, 40, 220), 1));
+            p.drawEllipse(m_hoverPos, r, r);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- pincel
+
+double Canvas::dabRadius(double pressure) const {
+    // La presión va de un mínimo (trazo fino) al tamaño completo.
+    const double minFactor = m_erasing ? 0.5 : 0.15;
+    const int size = m_erasing ? m_eraserSize : m_brushSize;
+    const double r = size / 2.0 * (minFactor + (1.0 - minFactor) * std::clamp(pressure, 0.0, 1.0));
+    return std::max(r, 0.5);
+}
+
+// Estampa círculos ("dabs") a lo largo del segmento a→b, interpolando la presión.
+void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
+    struct Dab { QPointF center; double radius; };
+    std::vector<Dab> dabs;
+
+    const double dist = QLineF(a, b).length();
+    double d = m_nextDabDistance;
+    while (d <= dist) {
+        const double t = dist > 0.0 ? d / dist : 0.0;
+        const double r = dabRadius(pa + (pb - pa) * t);
+        dabs.push_back({a + (b - a) * t, r});
+        d += std::max(0.5, r * 0.15);
+    }
+    m_nextDabDistance = d - dist;
+    if (dabs.empty())
+        return;
+
+    QRectF area;
+    for (const Dab& dab : dabs)
+        area |= QRectF(dab.center.x() - dab.radius, dab.center.y() - dab.radius,
+                       2 * dab.radius, 2 * dab.radius);
+    const QRect pixels = area.toAlignedRect().adjusted(-1, -1, 1, 1);
+    const TileKey t0 = tileAt(pixels.topLeft());
+    const TileKey t1 = tileAt(pixels.bottomRight());
+
+    Layer& layer = m_doc->currentLayer();
+    for (int ty = t0.y; ty <= t1.y; ++ty) {
+        for (int tx = t0.x; tx <= t1.x; ++tx) {
+            const TileKey key{tx, ty};
+            const QRectF tr = tileRect(key);
+            const bool hit = std::any_of(dabs.begin(), dabs.end(), [&](const Dab& dab) {
+                return tr.adjusted(-dab.radius - 1, -dab.radius - 1, dab.radius + 1, dab.radius + 1)
+                    .contains(dab.center);
+            });
+            if (!hit || (m_erasing && !layer.tile(key)))
+                continue;
+
+            m_doc->touchTile(key);   // guarda el estado previo para deshacer
+            QImage& img = layer.tileOrCreate(key);
+            QPainter p(&img);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen);
+            if (m_erasing) {
+                p.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+                p.setBrush(Qt::black);
+            } else {
+                p.setBrush(m_color);
+            }
+            p.translate(-tr.topLeft());
+            for (const Dab& dab : dabs)
+                p.drawEllipse(dab.center, dab.radius, dab.radius);
+        }
+    }
+
+    update(QRectF(toWidget(area.topLeft()), toWidget(area.bottomRight()))
+               .toAlignedRect().adjusted(-3, -3, 3, 3));
+}
+
+// Modo smooth: la punta del pincel persigue al lápiz con un pequeño retraso
+// (filtro exponencial). Usa el tiempo real transcurrido, así se comporta
+// igual aunque el timer se atrase.
+void Canvas::smoothStep() {
+    const double dtMs = m_smoothClock.nsecsElapsed() / 1e6;
+    m_smoothClock.restart();
+    const double tau = m_smoothing * kMaxSmoothingMs;
+    const double alpha = tau <= 0.0 ? 1.0 : 1.0 - std::exp(-dtMs / tau);
+
+    const QPointF prev = m_smooth;
+    const double prevPressure = m_smoothPressure;
+    m_smooth += (m_raw - m_smooth) * alpha;
+    m_smoothPressure += (m_rawPressure - m_smoothPressure) * alpha;
+    stampSegment(prev, prevPressure, m_smooth, m_smoothPressure);
+}
+
+QPointF Canvas::snappedLineEnd(QPointF c) const {
+    const QPointF v = c - m_lineStart;
+    const double len = std::hypot(v.x(), v.y());
+    const double step = kSnapDegrees * std::numbers::pi / 180.0;
+    const double angle = std::round(std::atan2(v.y(), v.x()) / step) * step;
+    return m_lineStart + QPointF(std::cos(angle), std::sin(angle)) * len;
+}
+
+void Canvas::pickColor(QPointF widgetPos) {
+    const QPointF c = toCanvas(widgetPos);
+    m_color = m_doc->sampleColor(QPoint(int(std::floor(c.x())), int(std::floor(c.y()))), m_paper);
+    emit colorPicked(m_color);
+    if (m_tool == Tool::Eyedropper)
+        setTool(m_prevTool);   // vuelve a la herramienta anterior, como Leonardo
+}
+
+// ---------------------------------------------------------------- entrada genérica
+
+void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
+                         Qt::KeyboardModifiers mods, bool eraserTip) {
+    if (m_drag != Drag::None)
+        return;
+    if (!hasFocus() && !QApplication::activePopupWidget())
+        setFocus();
+
+    m_pressPos = pos;
+    const bool ctrl = mods & Qt::ControlModifier;
+
+    if (m_spaceHeld && ctrl) {
+        m_drag = Drag::Zoom;
+        m_dragAnchor = toCanvas(pos);
+        m_dragStartZoom = m_zoom;
+    } else if (m_spaceHeld || m_tool == Tool::Hand || button == Qt::MiddleButton) {
+        m_drag = Drag::Pan;
+        m_dragAnchor = toCanvas(pos);
+    } else if (button == Qt::RightButton || m_tool == Tool::Eyedropper) {
+        pickColor(pos);
+    } else if (button == Qt::LeftButton) {
+        m_erasing = m_tool == Tool::Eraser || eraserTip;
+        const QPointF c = toCanvas(pos);
+        if (mods & Qt::ShiftModifier) {
+            m_drag = Drag::Line;
+            m_lineStart = m_lineEnd = c;
+            m_linePressure = pressure;
+        } else {
+            m_drag = Drag::Paint;
+            m_doc->beginStroke();
+            m_raw = m_smooth = c;
+            m_rawPressure = m_smoothPressure = pressure;
+            m_nextDabDistance = 0.0;
+            stampSegment(c, pressure, c, pressure);
+            m_smoothClock.start();
+            m_smoothTimer.start();
+        }
+    }
+    updateCursor();
+    update();
+}
+
+void Canvas::pointerMove(QPointF pos, double pressure) {
+    switch (m_drag) {
+    case Drag::Paint:
+        m_raw = toCanvas(pos);
+        m_rawPressure = pressure;
+        if (m_smoothing <= 0.0)
+            smoothStep();   // sin suavizado: dibujar ya, sin esperar al timer
+        break;
+    case Drag::Line:
+        m_lineEnd = snappedLineEnd(toCanvas(pos));
+        m_linePressure = std::max(m_linePressure, pressure);
+        update();
+        break;
+    case Drag::Pan:
+        m_origin = m_dragAnchor - pos / m_zoom;
+        update();
+        break;
+    case Drag::Zoom: {
+        // Derecha o arriba acerca; izquierda o abajo aleja. Anclado donde se hizo clic.
+        const QPointF d = pos - m_pressPos;
+        m_zoom = std::clamp(m_dragStartZoom * std::exp((d.x() - d.y()) * 0.01), kMinZoom, kMaxZoom);
+        m_origin = m_dragAnchor - m_pressPos / m_zoom;
+        update();
+        emit zoomChanged(m_zoom);
+        break;
+    }
+    case Drag::None:
+        break;
+    }
+}
+
+void Canvas::pointerUp() {
+    if (m_drag == Drag::Paint) {
+        m_smoothTimer.stop();
+        stampSegment(m_smooth, m_smoothPressure, m_raw, m_rawPressure);
+        m_doc->endStroke();
+    } else if (m_drag == Drag::Line) {
+        m_doc->beginStroke();
+        m_nextDabDistance = 0.0;
+        stampSegment(m_lineStart, m_linePressure, m_lineEnd, m_linePressure);
+        m_doc->endStroke();
+    }
+    m_drag = Drag::None;
+    updateCursor();
+    update();
+}
+
+void Canvas::updateCursor() {
+    if (m_drag == Drag::Pan)
+        setCursor(Qt::ClosedHandCursor);
+    else if (m_drag == Drag::Zoom || (m_spaceHeld && (QApplication::keyboardModifiers() & Qt::ControlModifier)))
+        setCursor(Qt::SizeHorCursor);
+    else if (m_spaceHeld || m_tool == Tool::Hand)
+        setCursor(Qt::OpenHandCursor);
+    else
+        setCursor(Qt::CrossCursor);
+}
+
+// ---------------------------------------------------------------- eventos Qt
+
+void Canvas::tabletEvent(QTabletEvent* event) {
+    const bool eraserTip = event->pointerType() == QPointingDevice::PointerType::Eraser;
+    m_hoverPos = event->position();
+    m_hoverValid = true;
+
+    switch (event->type()) {
+    case QEvent::TabletPress:
+        if (m_drag == Drag::None) {
+            m_tabletDown = true;
+            pointerDown(event->position(), event->pressure(), event->button(), event->modifiers(), eraserTip);
+        }
+        break;
+    case QEvent::TabletMove:
+        if (m_drag != Drag::None)
+            pointerMove(event->position(), event->pressure());
+        else
+            update();   // redibuja el contorno del pincel
+        break;
+    case QEvent::TabletRelease:
+        if (event->buttons() == Qt::NoButton) {
+            pointerUp();
+            m_tabletDown = false;
+        }
+        break;
+    default:
+        break;
+    }
+    event->accept();   // aceptado: Qt no genera además eventos de mouse
+}
+
+void Canvas::mousePressEvent(QMouseEvent* event) {
+    if (!m_tabletDown)
+        pointerDown(event->position(), 1.0, event->button(), event->modifiers(), false);
+}
+
+void Canvas::mouseMoveEvent(QMouseEvent* event) {
+    if (m_tabletDown)
+        return;
+    m_hoverPos = event->position();
+    m_hoverValid = true;
+    if (m_drag != Drag::None)
+        pointerMove(event->position(), 1.0);
+    else
+        update();
+}
+
+void Canvas::mouseReleaseEvent(QMouseEvent* event) {
+    if (!m_tabletDown && event->buttons() == Qt::NoButton)
+        pointerUp();
+}
+
+void Canvas::wheelEvent(QWheelEvent* event) {
+    if (event->modifiers() & Qt::ControlModifier) {
+        setZoomAt(m_zoom * std::pow(1.0015, event->angleDelta().y()), event->position());
+    } else {
+        const QPointF delta = !event->pixelDelta().isNull() ? QPointF(event->pixelDelta())
+                                                            : QPointF(event->angleDelta()) / 2.0;
+        m_origin -= delta / m_zoom;
+        update();
+    }
+    event->accept();
+}
+
+void Canvas::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Space) {
+        if (!event->isAutoRepeat()) {
+            m_spaceHeld = true;
+            updateCursor();
+            update();
+        }
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Control)
+        updateCursor();
+    QWidget::keyPressEvent(event);
+}
+
+void Canvas::keyReleaseEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Space) {
+        if (!event->isAutoRepeat()) {
+            m_spaceHeld = false;
+            updateCursor();
+            update();
+        }
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Control)
+        updateCursor();
+    QWidget::keyReleaseEvent(event);
+}
+
+void Canvas::enterEvent(QEnterEvent* event) {
+    if (!QApplication::activePopupWidget() && !(QApplication::focusWidget()
+            && QApplication::focusWidget()->inherits("QLineEdit")))
+        setFocus();
+    QWidget::enterEvent(event);
+}
+
+void Canvas::leaveEvent(QEvent* event) {
+    m_hoverValid = false;
+    update();
+    QWidget::leaveEvent(event);
+}
+
+void Canvas::focusOutEvent(QFocusEvent* event) {
+    // Si se pierde el foco con espacio apretado nunca llega el "soltar".
+    m_spaceHeld = false;
+    updateCursor();
+    QWidget::focusOutEvent(event);
+}
+
+// ---------------------------------------------------------------- acciones
+
+void Canvas::pasteImage(const QImage& source) {
+    QImage img = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const QSize maxSize = (QSizeF(size()) / m_zoom * 0.8).toSize();
+    if (img.width() > maxSize.width() || img.height() > maxSize.height())
+        img = img.scaled(maxSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+
+    const QPointF center = toCanvas(QRectF(rect()).center());
+    const QRect target(QPoint(qRound(center.x() - img.width() / 2.0),
+                              qRound(center.y() - img.height() / 2.0)), img.size());
+
+    m_doc->addLayer(QStringLiteral("Imagen"));
+    m_doc->beginStroke();
+    Layer& layer = m_doc->currentLayer();
+    const TileKey t0 = tileAt(target.topLeft());
+    const TileKey t1 = tileAt(target.bottomRight());
+    for (int ty = t0.y; ty <= t1.y; ++ty) {
+        for (int tx = t0.x; tx <= t1.x; ++tx) {
+            const TileKey key{tx, ty};
+            m_doc->touchTile(key);
+            QPainter p(&layer.tileOrCreate(key));
+            p.drawImage(target.topLeft() - tileRect(key).topLeft(), img);
+        }
+    }
+    m_doc->endStroke();
+    update();
+}
+
+void Canvas::undo() {
+    if (m_drag == Drag::None && m_doc->undo())
+        update();
+}
+
+void Canvas::redo() {
+    if (m_drag == Drag::None && m_doc->redo())
+        update();
+}
+
+void Canvas::exportPng(const QString& path) {
+    const QRect bounds = m_doc->bounds();
+    if (bounds.isNull())
+        return;
+    m_doc->render(bounds.adjusted(-20, -20, 20, 20), m_paper).save(path, "PNG");
+}
