@@ -40,6 +40,23 @@ private:
     bool m_active = false;
 };
 
+// Botón de herramienta. Si la herramienta tiene opciones (pincel, goma) dibuja un
+// triangulito abajo a la derecha: avisa que volver a tocarlo despliega el panel.
+class ToolButton : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+    void setHasOptions(bool on) {
+        m_hasOptions = on;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    bool m_hasOptions = false;
+};
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 

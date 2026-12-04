@@ -181,6 +181,18 @@ private:
     QIcon m_eyeOn, m_eyeOff;
 };
 
+void ToolButton::paintEvent(QPaintEvent* event) {
+    QToolButton::paintEvent(event);
+    if (!m_hasOptions)
+        return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(palette().buttonText());
+    const double w = width(), h = height();
+    p.drawPolygon(QPolygonF({{w - 18, h - 13}, {w - 8, h - 13}, {w - 13, h - 7}}));   // ▼ chiquito
+}
+
 void SwatchButton::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
@@ -344,7 +356,7 @@ QFrame* MainWindow::makePanel() {
 }
 
 QToolButton* MainWindow::makeButton(const QString& icon, const QString& tip, QWidget* parent) {
-    auto* b = new QToolButton(parent);
+    auto* b = new ToolButton(parent);
     b->setIcon(themedIcon(icon, m_theme.ink));
     m_icons.emplace_back(b, icon);
     b->setIconSize(QSize(kIconSize, kIconSize));
@@ -356,7 +368,10 @@ QToolButton* MainWindow::makeButton(const QString& icon, const QString& tip, QWi
 }
 
 void MainWindow::addToolButton(QWidget* panel, const QString& icon, const QString& tip, Tool tool) {
-    QToolButton* b = makeButton(icon, tip, panel);
+    const bool hasOptions = tool == Tool::Brush || tool == Tool::Eraser;
+    auto* b = static_cast<ToolButton*>(makeButton(
+        icon, hasOptions ? tip + T(" · tap again for options") : tip, panel));
+    b->setHasOptions(hasOptions);
     b->setCheckable(true);
     b->setChecked(m_canvas->tool() == tool);
     m_toolButtons[tool] = b;
@@ -575,7 +590,9 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
     }
 
     popup->adjustSize();
-    QPoint pos = anchor->mapTo(m_canvas, QPoint(0, anchor->height() + 10));
+    // Debajo de la barra de herramientas (no del botón), con un margen para que no quede pegado.
+    const int gap = 14;
+    QPoint pos(anchor->mapTo(m_canvas, QPoint(0, 0)).x(), m_toolsPanel->geometry().bottom() + gap);
     pos.setX(std::clamp(pos.x(), kMargin, std::max(kMargin, m_canvas->width() - popup->width() - kMargin)));
     popup->move(pos);
     popup->show();
