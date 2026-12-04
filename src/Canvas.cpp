@@ -498,7 +498,8 @@ Canvas::Grab Canvas::floatHit(QPointF w) const {
         {Grab::BottomLeft, r.bottomLeft()}, {Grab::BottomRight, r.bottomRight()},
     };
     Grab best = Grab::None;
-    double bestDist = kHandleHit;
+    // En imágenes chicas el radio se achica, para que quede centro por donde agarrarlas y moverlas.
+    double bestDist = std::clamp(0.35 * std::min(r.width(), r.height()), 6.0, kHandleHit);
     for (const auto& [grab, corner] : corners) {
         const double d = QLineF(w, corner).length();
         if (d < bestDist) {
@@ -664,11 +665,10 @@ void Canvas::pasteImage(const QImage& source) {
     update();
 }
 
-void Canvas::cancelFloating() {
-    if (!m_floating)
-        return;
+void Canvas::clearFloating() {
     m_floating = false;
     m_floatImage = QImage();
+    m_floatTarget.reset();
     if (m_drag == Drag::Float)
         m_drag = Drag::None;
     updateCursor();
@@ -676,7 +676,48 @@ void Canvas::cancelFloating() {
     update();
 }
 
-// Pasa la imagen flotante a píxeles: capa nueva, con el tamaño y la posición actuales.
+void Canvas::cancelFloating() {
+    if (!m_floating)
+        return;
+    if (m_floatTarget)
+        m_doc->abortStroke();   // era una transformación: la capa vuelve a como estaba
+    clearFloating();
+}
+
+// Ctrl+T: levanta todo lo dibujado en la capa actual como imagen flotante.
+// Mientras flota, la capa queda vacía y el trazo de deshacer sigue abierto: al
+// confirmar se vuelve a pintar en la misma capa y todo cuenta como UN paso.
+void Canvas::transformLayer() {
+    if (m_floating || m_drag != Drag::None)
+        return;
+    const std::shared_ptr<Layer> layer = m_doc->layers[m_doc->current];
+    const QRect bounds = Document::layerBounds(*layer);
+    if (bounds.isNull())
+        return;   // capa vacía: nada que transformar
+
+    QImage img(bounds.size(), QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    {
+        QPainter p(&img);
+        for (const auto& [key, tile] : layer->tiles)
+            p.drawImage(tileRect(key).topLeft() - bounds.topLeft(), tile);
+    }
+
+    m_doc->beginStroke();
+    for (const auto& entry : layer->tiles)
+        m_doc->touchTile(entry.first);   // guarda el original de cada tile
+    layer->tiles.clear();
+
+    m_floatTarget = layer;
+    m_floatImage = img;
+    m_floatRect = bounds;
+    m_floating = true;
+    emit floatingChanged(true);
+    update();
+}
+
+// Pasa la imagen flotante a píxeles: en una capa nueva si venía del portapapeles, o
+// de vuelta en su capa si se estaba transformando.
 void Canvas::commitFloating() {
     if (!m_floating)
         return;
@@ -685,18 +726,21 @@ void Canvas::commitFloating() {
     QImage img = m_floatImage.size() == target.size()
         ? m_floatImage
         : m_floatImage.scaled(target.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    cancelFloating();   // limpia el estado flotante (y avisa a la interfaz)
+    std::shared_ptr<Layer> layer = m_floatTarget;
+    clearFloating();   // limpia el estado flotante (y avisa a la interfaz)
 
-    m_doc->addLayer(T("Image"));
-    m_doc->beginStroke();
-    Layer& layer = m_doc->currentLayer();
+    if (!layer) {
+        m_doc->addLayer(T("Image"), false);   // pegar se deshace de a un paso: quita los píxeles
+        m_doc->beginStroke();
+        layer = m_doc->layers[m_doc->current];
+    }
     const TileKey t0 = tileAt(target.topLeft());
     const TileKey t1 = tileAt(target.bottomRight());
     for (int ty = t0.y; ty <= t1.y; ++ty) {
         for (int tx = t0.x; tx <= t1.x; ++tx) {
             const TileKey key{tx, ty};
             m_doc->touchTile(key);
-            QPainter p(&layer.tileOrCreate(key));
+            QPainter p(&layer->tileOrCreate(key));
             p.drawImage(target.topLeft() - tileRect(key).topLeft(), img);
         }
     }
@@ -706,13 +750,17 @@ void Canvas::commitFloating() {
 }
 
 void Canvas::undo() {
-    if (m_drag == Drag::None && !m_floating && m_doc->undo())
+    if (m_drag == Drag::None && !m_floating && m_doc->undo()) {
+        emit layersChanged();   // por si se deshizo agregar/borrar una capa
         update();
+    }
 }
 
 void Canvas::redo() {
-    if (m_drag == Drag::None && !m_floating && m_doc->redo())
+    if (m_drag == Drag::None && !m_floating && m_doc->redo()) {
+        emit layersChanged();
         update();
+    }
 }
 
 void Canvas::exportPng(const QString& path) {

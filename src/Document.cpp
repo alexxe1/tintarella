@@ -65,7 +65,7 @@ void Document::clear() {
     markChanged();
 }
 
-int Document::addLayer(const QString& name) {
+int Document::addLayer(const QString& name, bool undoable) {
     auto layer = std::make_shared<Layer>();
     layer->name = name;
     // Nombre automático: el número más bajo que no esté en uso (Capa 1, Capa 2…).
@@ -78,6 +78,13 @@ int Document::addLayer(const QString& name) {
             layer->name = candidate;
     }
     const int index = current + 1;
+    if (undoable) {
+        UndoStep step;
+        step.held = layer;
+        step.index = index;
+        m_undo.push_back(std::move(step));
+        m_redo.clear();
+    }
     layers.insert(layers.begin() + index, std::move(layer));
     current = index;
     markChanged();
@@ -87,10 +94,25 @@ int Document::addLayer(const QString& name) {
 void Document::removeLayer(int index) {
     if (layers.size() <= 1 || index < 0 || index >= static_cast<int>(layers.size()))
         return;
+    UndoStep step;
+    step.held = layers[index];   // se conserva la capa entera para poder traerla de vuelta
+    step.index = index;
+    m_undo.push_back(std::move(step));
+    m_redo.clear();
     layers.erase(layers.begin() + index);
     if (current >= index && current > 0)
         --current;
     markChanged();
+}
+
+QRect Document::layerBounds(const Layer& layer) {
+    QRect result;
+    for (const auto& [key, img] : layer.tiles) {
+        const QRect local = opaqueBounds(img);
+        if (!local.isNull())
+            result |= local.translated(tileRect(key).topLeft());
+    }
+    return result;
 }
 
 QColor Document::sampleColor(QPoint p, const QColor& paper) const {
@@ -146,7 +168,9 @@ QImage Document::render(const QRect& area, const QColor& paper) const {
 }
 
 void Document::beginStroke() {
-    m_pending = UndoStep{layers[current], {}};
+    UndoStep step;
+    step.layer = layers[current];
+    m_pending = std::move(step);
 }
 
 void Document::touchTile(TileKey k) {
@@ -166,6 +190,33 @@ void Document::endStroke() {
         markChanged();
     }
     m_pending.reset();
+}
+
+void Document::abortStroke() {
+    if (m_pending) {
+        swapStep(*m_pending);   // devuelve a la capa las copias guardadas
+        m_pending.reset();
+    }
+}
+
+bool Document::applyStep(UndoStep& step) {
+    if (!step.held)
+        return swapStep(step);
+
+    const auto it = std::find(layers.begin(), layers.end(), step.held);
+    if (it != layers.end()) {
+        if (layers.size() <= 1)
+            return false;
+        layers.erase(it);
+        if (current >= step.index && current > 0)
+            --current;
+        current = std::clamp(current, 0, int(layers.size()) - 1);
+    } else {
+        const int index = std::clamp(step.index, 0, int(layers.size()));
+        layers.insert(layers.begin() + index, step.held);
+        current = index;
+    }
+    return true;
 }
 
 bool Document::swapStep(UndoStep& step) {
@@ -192,7 +243,7 @@ bool Document::undo() {
     while (!m_undo.empty()) {
         UndoStep step = std::move(m_undo.back());
         m_undo.pop_back();
-        if (swapStep(step)) {
+        if (applyStep(step)) {
             m_redo.push_back(std::move(step));
             markChanged();
             return true;
@@ -205,7 +256,7 @@ bool Document::redo() {
     while (!m_redo.empty()) {
         UndoStep step = std::move(m_redo.back());
         m_redo.pop_back();
-        if (swapStep(step)) {
+        if (applyStep(step)) {
             m_undo.push_back(std::move(step));
             markChanged();
             return true;

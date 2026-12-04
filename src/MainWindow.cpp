@@ -277,6 +277,7 @@ void MainWindow::buildMenus() {
     auto* redo = edit->addAction(T("Redo"), m_canvas, &Canvas::redo);
     redo->setShortcuts({QKeySequence(QStringLiteral("Ctrl+Shift+Z")), QKeySequence(QStringLiteral("Ctrl+Y"))});
     edit->addSeparator();
+    edit->addAction(T("Transform layer"), QKeySequence(QStringLiteral("Ctrl+T")), m_canvas, &Canvas::transformLayer);
     edit->addAction(T("Paste image"), QKeySequence::Paste, this, &MainWindow::paste);
 
     QMenu* view = menuBar()->addMenu(T("&View"));
@@ -462,6 +463,7 @@ void MainWindow::buildOverlays() {
         refreshLayers();
     });
     connect(removeLayer, &QToolButton::clicked, this, [this] {
+        m_canvas->commitFloating();   // si se estaba transformando una capa, se confirma antes de borrar
         m_doc.removeLayer(m_doc.current);
         refreshLayers();
         m_canvas->update();

@@ -45,6 +45,7 @@ public:
     bool hasFloating() const { return m_floating; }
     void commitFloating();
     void cancelFloating();
+    void transformLayer();   // levanta el contenido de la capa actual para moverlo/escalarlo
     void undo();
     void redo();
     void exportPng(const QString& path);
@@ -90,6 +91,7 @@ private:
     void updateCursor();
     Grab floatHit(QPointF widgetPos) const;   // qué parte de la imagen flotante está bajo el puntero
     QRectF floatWidgetRect() const;
+    void clearFloating();                     // olvida la imagen flotante (sin tocar el documento)
     void setHover(QPointF pos, bool valid);
     QRect ringRect() const;
     void drawBackground(QPainter& p, const QRectF& canvasArea);
@@ -134,6 +136,7 @@ private:
     // Imagen pegada que todavía se puede mover y escalar
     bool m_floating = false;
     QImage m_floatImage;
+    std::shared_ptr<Layer> m_floatTarget;   // capa que se está transformando (nula = imagen pegada nueva)
     QRectF m_floatRect;          // posición y tamaño en coordenadas del lienzo
     QRectF m_floatStartRect;     // al empezar a arrastrar
     QPointF m_floatPress;

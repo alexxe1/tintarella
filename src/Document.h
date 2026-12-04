@@ -63,8 +63,10 @@ public:
 
     void clear();
     Layer& currentLayer() { return *layers[current]; }
-    int addLayer(const QString& name = {});   // la inserta arriba de la actual
-    void removeLayer(int index);
+    // addLayer la inserta arriba de la actual. Si `undoable` es true, Deshacer la quita.
+    int addLayer(const QString& name = {}, bool undoable = true);
+    void removeLayer(int index);               // Deshacer la trae de vuelta, con todo su contenido
+    static QRect layerBounds(const Layer& layer);   // área con píxeles no transparentes de una capa
 
     QColor sampleColor(QPoint canvasPos, const QColor& paper) const;
     // Guardado en un archivo propio (.tnt): las capas con sus tiles en PNG.
@@ -84,14 +86,22 @@ public:
     void beginStroke();
     void touchTile(TileKey k);
     void endStroke();
+    void abortStroke();   // descarta el trazo en curso y devuelve los tiles a como estaban
     bool undo();
     bool redo();
 
 private:
+    // Un paso de deshacer es de uno de dos tipos:
+    //  - cambio de píxeles: `layer` + copias de los tiles tocados (QImage nula = no existía)
+    //  - agregar/borrar una capa: `held` guarda la capa (así sigue viva aunque no esté en
+    //    la lista) y `index` su posición. Aplicarlo alterna: si la capa está, se saca; si no, se pone.
     struct UndoStep {
-        std::weak_ptr<Layer> layer;   // si la capa se borró, el paso se descarta
-        TileMap tiles;                // QImage nula = el tile no existía
+        std::weak_ptr<Layer> layer;
+        TileMap tiles;
+        std::shared_ptr<Layer> held;
+        int index = 0;
     };
+    bool applyStep(UndoStep& step);
     static bool swapStep(UndoStep& step);
 
     unsigned long long m_revision = 0;
