@@ -46,6 +46,7 @@ public:
     explicit MainWindow(bool systemDark);
 
 protected:
+    void closeEvent(QCloseEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
@@ -66,9 +67,18 @@ private:
     void refreshLayers();
     int layerIndexForRow(int row) const;
     void paste();
+    void newDocument();
+    void openDocument();
+    bool saveDocument();
+    bool saveDocumentAs();
+    bool writeTo(const QString& path);
+    bool maybeSave();          // pregunta qué hacer con los cambios sin guardar; false = cancelar
+    void updateTitle();
     void exportPng();
 
     Document m_doc;
+    QString m_path;                          // archivo actual (vacío = todavía sin guardar)
+    unsigned long long m_savedRevision = 0;  // revisión del documento al guardar
     Canvas* m_canvas = nullptr;
 
     QFrame* m_colorsPanel = nullptr;

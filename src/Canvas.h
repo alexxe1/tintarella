@@ -37,6 +37,7 @@ public:
     double zoom() const { return m_zoom; }
     void zoomStep(int direction);       // +1 acerca, -1 aleja (centrado)
     void resetZoom();
+    void fitContent();                  // centra la vista en lo dibujado (o la reinicia si está vacío)
 
     void pasteImage(const QImage& image);   // crea una capa nueva con la imagen
     void undo();

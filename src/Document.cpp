@@ -1,12 +1,18 @@
 #include "Document.h"
 
+#include <QBuffer>
+#include <QDataStream>
+#include <QFile>
 #include <QPainter>
+#include <QSaveFile>
 
 #include <algorithm>
 
 namespace {
 
 constexpr std::size_t kMaxUndo = 200;
+constexpr quint32 kMagic = 0x544E5441;   // "TNTA"
+constexpr quint32 kFormatVersion = 1;
 
 // Rectángulo (en coordenadas del tile) que contiene píxeles no transparentes.
 QRect opaqueBounds(const QImage& img) {
@@ -52,6 +58,7 @@ void Document::clear() {
     m_undo.clear();
     m_redo.clear();
     m_pending.reset();
+    markChanged();
 }
 
 int Document::addLayer(const QString& name) {
@@ -69,6 +76,7 @@ int Document::addLayer(const QString& name) {
     const int index = current + 1;
     layers.insert(layers.begin() + index, std::move(layer));
     current = index;
+    markChanged();
     return index;
 }
 
@@ -78,6 +86,7 @@ void Document::removeLayer(int index) {
     layers.erase(layers.begin() + index);
     if (current >= index && current > 0)
         --current;
+    markChanged();
 }
 
 QColor Document::sampleColor(QPoint p, const QColor& paper) const {
@@ -150,6 +159,7 @@ void Document::endStroke() {
         if (m_undo.size() > kMaxUndo)
             m_undo.erase(m_undo.begin());
         m_redo.clear();
+        markChanged();
     }
     m_pending.reset();
 }
@@ -180,6 +190,7 @@ bool Document::undo() {
         m_undo.pop_back();
         if (swapStep(step)) {
             m_redo.push_back(std::move(step));
+            markChanged();
             return true;
         }
     }
@@ -192,8 +203,109 @@ bool Document::redo() {
         m_redo.pop_back();
         if (swapStep(step)) {
             m_undo.push_back(std::move(step));
+            markChanged();
             return true;
         }
     }
     return false;
+}
+
+// ---------------------------------------------------------------- guardar y abrir
+//
+// Formato .tnt (QDataStream, Qt 6.0):
+//   magic, versión, cantidad de capas, capa actual
+//   por capa: nombre, visible, opacidad, cantidad de tiles,
+//             y por tile: x, y, imagen PNG de 256x256
+// Solo se guardan los tiles que tienen algo dibujado.
+
+bool Document::save(const QString& path, QString* error) const {
+    auto fail = [error](const QString& why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+
+    // QSaveFile escribe a un archivo temporal y recién al final reemplaza el
+    // original: si algo falla a mitad de camino, el archivo viejo queda intacto.
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return fail(file.errorString());
+
+    QDataStream out(&file);
+    out.setVersion(QDataStream::Qt_6_0);
+    out << kMagic << kFormatVersion << qint32(layers.size()) << qint32(current);
+    for (const auto& layer : layers) {
+        std::vector<std::pair<TileKey, QByteArray>> encoded;
+        for (const auto& [key, img] : layer->tiles) {
+            if (opaqueBounds(img).isNull())
+                continue;   // tile borrado con la goma: no hace falta guardarlo
+            QByteArray png;
+            QBuffer buffer(&png);
+            buffer.open(QIODevice::WriteOnly);
+            img.save(&buffer, "PNG");
+            encoded.emplace_back(key, std::move(png));
+        }
+        out << layer->name << layer->visible << layer->opacity << qint32(encoded.size());
+        for (const auto& [key, png] : encoded)
+            out << qint32(key.x) << qint32(key.y) << png;
+    }
+
+    if (out.status() != QDataStream::Ok)
+        return fail(QStringLiteral("Error al escribir los datos."));
+    if (!file.commit())
+        return fail(file.errorString());
+    return true;
+}
+
+bool Document::load(const QString& path, QString* error) {
+    auto fail = [error](const QString& why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return fail(file.errorString());
+
+    QDataStream in(&file);
+    in.setVersion(QDataStream::Qt_6_0);
+    quint32 magic = 0, version = 0;
+    qint32 layerCount = 0, currentLayer = 0;
+    in >> magic >> version >> layerCount >> currentLayer;
+    if (in.status() != QDataStream::Ok || magic != kMagic)
+        return fail(QStringLiteral("No es un archivo de Tintarella."));
+    if (version > kFormatVersion)
+        return fail(QStringLiteral("El archivo es de una versión más nueva de Tintarella."));
+    if (layerCount < 1 || layerCount > 10000)
+        return fail(QStringLiteral("El archivo está dañado."));
+
+    // Se lee todo a una lista aparte: si falla, el documento actual no se toca.
+    std::vector<std::shared_ptr<Layer>> loaded;
+    for (qint32 i = 0; i < layerCount; ++i) {
+        auto layer = std::make_shared<Layer>();
+        qint32 tileCount = 0;
+        in >> layer->name >> layer->visible >> layer->opacity >> tileCount;
+        if (in.status() != QDataStream::Ok || tileCount < 0)
+            return fail(QStringLiteral("El archivo está dañado."));
+        for (qint32 t = 0; t < tileCount; ++t) {
+            qint32 x = 0, y = 0;
+            QByteArray png;
+            in >> x >> y >> png;
+            QImage img;
+            if (in.status() != QDataStream::Ok || !img.loadFromData(png, "PNG")
+                || img.size() != QSize(kTileSize, kTileSize))
+                return fail(QStringLiteral("El archivo está dañado."));
+            layer->tiles.emplace(TileKey{x, y}, img.convertToFormat(QImage::Format_ARGB32_Premultiplied));
+        }
+        loaded.push_back(std::move(layer));
+    }
+
+    layers = std::move(loaded);
+    current = std::clamp<int>(currentLayer, 0, int(layers.size()) - 1);
+    m_undo.clear();
+    m_redo.clear();
+    m_pending.reset();
+    markChanged();
+    return true;
 }

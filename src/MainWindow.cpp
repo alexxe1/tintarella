@@ -5,7 +5,11 @@
 #include <QClipboard>
 #include <QColorDialog>
 #include <QEvent>
+#include <QCloseEvent>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QStandardPaths>
+#include <QTimer>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -215,20 +219,23 @@ MainWindow::MainWindow(bool systemDark) {
     applyTheme(m_theme);
     refreshLayers();
     m_canvas->setFocus();
+
+    m_savedRevision = m_doc.revision();
+    auto* titleTimer = new QTimer(this);
+    connect(titleTimer, &QTimer::timeout, this, &MainWindow::updateTitle);
+    titleTimer->start(500);
+    updateTitle();
 }
 
 // ---------------------------------------------------------------- menús y atajos
 
 void MainWindow::buildMenus() {
     QMenu* file = menuBar()->addMenu(QStringLiteral("&Archivo"));
-    file->addAction(QStringLiteral("Nuevo"), QKeySequence::New, this, [this] {
-        if (QMessageBox::question(this, QStringLiteral("Nuevo"),
-                QStringLiteral("¿Descartar el lienzo actual?")) == QMessageBox::Yes) {
-            m_doc.clear();
-            refreshLayers();
-            m_canvas->update();
-        }
-    });
+    file->addAction(QStringLiteral("Nuevo"), QKeySequence::New, this, &MainWindow::newDocument);
+    file->addAction(QStringLiteral("Abrir…"), QKeySequence::Open, this, &MainWindow::openDocument);
+    file->addAction(QStringLiteral("Guardar"), QKeySequence::Save, this, &MainWindow::saveDocument);
+    file->addAction(QStringLiteral("Guardar como…"), QKeySequence::SaveAs, this, &MainWindow::saveDocumentAs);
+    file->addSeparator();
     file->addAction(QStringLiteral("Exportar PNG…"), QKeySequence(QStringLiteral("Ctrl+Shift+E")),
                     this, &MainWindow::exportPng);
     file->addSeparator();
@@ -416,6 +423,7 @@ void MainWindow::buildOverlays() {
         Layer& layer = *m_doc.layers[layerIndexForRow(m_layerList->row(item))];
         layer.visible = item->data(Qt::UserRole).toBool();
         layer.name = item->text();
+        m_doc.markChanged();
         m_canvas->update();
     });
 
@@ -598,4 +606,94 @@ void MainWindow::exportPng() {
     if (!path.endsWith(QStringLiteral(".png"), Qt::CaseInsensitive))
         path += QStringLiteral(".png");
     m_canvas->exportPng(path);
+}
+
+// ---------------------------------------------------------------- archivos
+
+namespace {
+const QString kFileFilter = QStringLiteral("Cuaderno de Tintarella (*.tnt)");
+}
+
+void MainWindow::updateTitle() {
+    const QString name = m_path.isEmpty() ? QStringLiteral("Sin título") : QFileInfo(m_path).completeBaseName();
+    const bool dirty = m_doc.revision() != m_savedRevision;
+    setWindowTitle(QStringLiteral("%1%2 — Tintarella").arg(dirty ? QStringLiteral("• ") : QString(), name));
+}
+
+bool MainWindow::maybeSave() {
+    if (m_doc.revision() == m_savedRevision)
+        return true;
+    const auto answer = QMessageBox::question(
+        this, QStringLiteral("Cambios sin guardar"),
+        QStringLiteral("Hay cambios sin guardar. ¿Querés guardarlos?"),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (answer == QMessageBox::Save)
+        return saveDocument();
+    return answer == QMessageBox::Discard;
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (maybeSave())
+        event->accept();
+    else
+        event->ignore();
+}
+
+void MainWindow::newDocument() {
+    if (!maybeSave())
+        return;
+    m_doc.clear();
+    m_path.clear();
+    m_savedRevision = m_doc.revision();
+    refreshLayers();
+    m_canvas->fitContent();
+    updateTitle();
+}
+
+void MainWindow::openDocument() {
+    if (!maybeSave())
+        return;
+    const QString dir = m_path.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+                                         : QFileInfo(m_path).absolutePath();
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Abrir"), dir, kFileFilter);
+    if (path.isEmpty())
+        return;
+    QString error;
+    if (!m_doc.load(path, &error)) {
+        QMessageBox::warning(this, QStringLiteral("No se pudo abrir"), error);
+        return;
+    }
+    m_path = path;
+    m_savedRevision = m_doc.revision();
+    refreshLayers();
+    m_canvas->fitContent();
+    updateTitle();
+}
+
+bool MainWindow::writeTo(const QString& path) {
+    QString error;
+    if (!m_doc.save(path, &error)) {
+        QMessageBox::warning(this, QStringLiteral("No se pudo guardar"), error);
+        return false;
+    }
+    m_path = path;
+    m_savedRevision = m_doc.revision();
+    updateTitle();
+    return true;
+}
+
+bool MainWindow::saveDocument() {
+    return m_path.isEmpty() ? saveDocumentAs() : writeTo(m_path);
+}
+
+bool MainWindow::saveDocumentAs() {
+    const QString start = m_path.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QStringLiteral("/apunte.tnt")
+        : m_path;
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Guardar como"), start, kFileFilter);
+    if (path.isEmpty())
+        return false;
+    if (!path.endsWith(QStringLiteral(".tnt"), Qt::CaseInsensitive))
+        path += QStringLiteral(".tnt");
+    return writeTo(path);
 }

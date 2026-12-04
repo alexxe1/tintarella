@@ -67,6 +67,15 @@ public:
     void removeLayer(int index);
 
     QColor sampleColor(QPoint canvasPos, const QColor& paper) const;
+    // Guardado en un archivo propio (.tnt): las capas con sus tiles en PNG.
+    bool save(const QString& path, QString* error = nullptr) const;
+    bool load(const QString& path, QString* error = nullptr);
+
+    // Sube cada vez que cambia algo que vale la pena guardar. Comparando con el
+    // valor que tenía al guardar se sabe si hay cambios sin guardar.
+    unsigned long long revision() const { return m_revision; }
+    void markChanged() { ++m_revision; }
+
     QRect bounds() const;                      // área con píxeles no transparentes
     QImage render(const QRect& area, const QColor& paper) const;
 
@@ -85,6 +94,7 @@ private:
     };
     static bool swapStep(UndoStep& step);
 
+    unsigned long long m_revision = 0;
     std::optional<UndoStep> m_pending;
     std::vector<UndoStep> m_undo;
     std::vector<UndoStep> m_redo;

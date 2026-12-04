@@ -78,6 +78,21 @@ void Canvas::zoomStep(int direction) {
     setZoomAt(m_zoom * std::pow(1.25, direction), rect().center());
 }
 
+void Canvas::fitContent() {
+    const QRect bounds = m_doc->bounds();
+    if (bounds.isNull()) {
+        m_zoom = 1.0;
+        m_origin = QPointF(-200, -150);
+    } else {
+        const QSizeF avail = QSizeF(size()) * 0.9;
+        m_zoom = std::clamp(std::min({1.0, avail.width() / bounds.width(), avail.height() / bounds.height()}),
+                            kMinZoom, kMaxZoom);
+        m_origin = QPointF(bounds.center()) - QPointF(width(), height()) / (2.0 * m_zoom);
+    }
+    update();
+    emit zoomChanged(m_zoom);
+}
+
 void Canvas::resetZoom() {
     setZoomAt(1.0, rect().center());
 }
