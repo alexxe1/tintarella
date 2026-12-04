@@ -12,7 +12,7 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QTimer>
-#include <QFormLayout>
+#include <QGridLayout>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -20,7 +20,9 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QFile>
+#include <QKeyEvent>
 #include <QMouseEvent>
+#include <QTabletEvent>
 #include <QPainter>
 #include <QSettings>
 #include <QStyledItemDelegate>
@@ -53,10 +55,10 @@ QListWidget { background: @panel@; color: @ink@; border: none; outline: none; fo
 QListWidget QLineEdit { background: @panel@; color: @ink@; border: 2px solid @border@; border-radius: 6px; }
 QToolButton#joinLeft { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 QToolButton#joinRight { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; }
-QSlider { min-height: 52px; }
+QSlider { min-height: 44px; }
 QSlider::groove:horizontal { height: 14px; background: @track@; border-radius: 7px; }
 QSlider::sub-page:horizontal { background: @accentStrong@; border-radius: 7px; }
-QSlider::handle:horizontal { width: 34px; height: 34px; margin: -12px 0; border-radius: 19px; background: @panel@; border: 2px solid @border@; }
+QSlider::handle:horizontal { width: 30px; height: 30px; margin: -10px 0; border-radius: 17px; background: @panel@; border: 2px solid @border@; }
 QSlider::handle:horizontal:pressed { background: @accent@; }
 )";
 
@@ -215,6 +217,7 @@ MainWindow::MainWindow(bool systemDark) {
     buildOverlays();
 
     connect(m_canvas, &Canvas::toolChanged, this, [this](Tool tool) {
+        closeToolPopup();
         for (auto& [t, button] : m_toolButtons)
             button->setChecked(t == tool);
     });
@@ -491,41 +494,74 @@ void MainWindow::layoutOverlays() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
-    if (watched == m_canvas && event->type() == QEvent::Resize)
-        layoutOverlays();
+    if (watched == m_canvas) {
+        switch (event->type()) {
+        case QEvent::Resize:
+            closeToolPopup();
+            layoutOverlays();
+            break;
+        case QEvent::MouseButtonPress:
+        case QEvent::TabletPress: {
+            // Tocar el lienzo (fuera del panel de opciones) lo cierra.
+            const QPoint pos = event->type() == QEvent::TabletPress
+                ? static_cast<QTabletEvent*>(event)->position().toPoint()
+                : static_cast<QMouseEvent*>(event)->position().toPoint();
+            if (m_toolPopup && !m_toolPopup->geometry().contains(pos))
+                closeToolPopup();
+            break;
+        }
+        case QEvent::KeyPress:
+            if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)
+                closeToolPopup();
+            break;
+        default:
+            break;
+        }
+    }
     return QMainWindow::eventFilter(watched, event);
 }
 
 // ---------------------------------------------------------------- opciones de herramienta
 
+// Panel de opciones debajo del botón. Es un widget hijo del lienzo (no un
+// Qt::Popup): así no captura el teclado ni el mouse de todo el sistema y se puede
+// usar Alt+Tab o sacar capturas con el panel abierto.
+// Se cierra al tocar de nuevo el botón, al tocar el lienzo, con Esc o al cambiar de herramienta.
 void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
-    auto* popup = new QFrame(this, Qt::Popup);
-    popup->setAttribute(Qt::WA_DeleteOnClose);
-    popup->setObjectName(QStringLiteral("panel"));
-    auto* form = new QFormLayout(popup);
-    form->setContentsMargins(22, 18, 22, 18);
-    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    form->setHorizontalSpacing(18);
-    form->setVerticalSpacing(14);
+    const bool sameTool = m_toolPopup && m_popupTool == tool;
+    closeToolPopup();
+    if (sameTool)
+        return;   // tocar otra vez el mismo botón lo cierra
 
+    auto* popup = new QFrame(m_canvas);
+    popup->setObjectName(QStringLiteral("panel"));
+    popup->setAttribute(Qt::WA_NoMousePropagation);
+    auto* grid = new QGridLayout(popup);
+    grid->setContentsMargins(18, 12, 18, 12);
+    grid->setHorizontalSpacing(16);
+    grid->setVerticalSpacing(4);
+
+    int row = 0;
     auto addSlider = [&](const QString& label, int min, int max, int value,
                          const QString& suffix, auto onChange) {
-        auto* row = new QWidget(popup);
-        auto* layout = new QHBoxLayout(row);
-        layout->setContentsMargins(0, 0, 0, 0);
-        auto* slider = new QSlider(Qt::Horizontal, row);
+        auto* name = new QLabel(label, popup);
+        auto* slider = new QSlider(Qt::Horizontal, popup);
         slider->setRange(min, max);
         slider->setValue(value);
-        slider->setMinimumWidth(340);
-        auto* valueLabel = new QLabel(QString::number(value) + suffix, row);
-        valueLabel->setMinimumWidth(70);
-        layout->addWidget(slider);
-        layout->addWidget(valueLabel);
+        slider->setMinimumWidth(240);
+        slider->setFocusPolicy(Qt::NoFocus);   // el foco queda en el lienzo (para Espacio, etc.)
+        auto* valueLabel = new QLabel(QString::number(value) + suffix, popup);
+        valueLabel->setMinimumWidth(64);
+        valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        // Las tres celdas de la fila se centran verticalmente: etiqueta, slider y valor quedan a la par.
+        grid->addWidget(name, row, 0, Qt::AlignVCenter);
+        grid->addWidget(slider, row, 1, Qt::AlignVCenter);
+        grid->addWidget(valueLabel, row, 2, Qt::AlignVCenter);
+        ++row;
         connect(slider, &QSlider::valueChanged, popup, [valueLabel, suffix, onChange](int v) {
             valueLabel->setText(QString::number(v) + suffix);
             onChange(v);
         });
-        form->addRow(label, row);
     };
 
     if (tool == Tool::Brush) {
@@ -538,8 +574,22 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
                   [this](int v) { m_canvas->setEraserSize(v); });
     }
 
-    popup->move(anchor->mapToGlobal(QPoint(0, anchor->height() + 12)));
+    popup->adjustSize();
+    QPoint pos = anchor->mapTo(m_canvas, QPoint(0, anchor->height() + 10));
+    pos.setX(std::clamp(pos.x(), kMargin, std::max(kMargin, m_canvas->width() - popup->width() - kMargin)));
+    popup->move(pos);
     popup->show();
+    popup->raise();
+    m_toolPopup = popup;
+    m_popupTool = tool;
+}
+
+void MainWindow::closeToolPopup() {
+    if (m_toolPopup) {
+        m_toolPopup->hide();
+        m_toolPopup->deleteLater();
+        m_toolPopup = nullptr;
+    }
 }
 
 // ---------------------------------------------------------------- colores y capas

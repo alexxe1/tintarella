@@ -431,7 +431,14 @@ void Canvas::tabletEvent(QTabletEvent* event) {
     // Sobre un panel flotante el lápiz no es para dibujar: se ignora el evento
     // para que Qt lo convierta en un clic de mouse y el botón lo reciba.
     // (Si ya hay un trazo en curso, se sigue dibujando aunque pase sobre un panel.)
-    if (m_drag == Drag::None && !m_tabletDown && childAt(event->position().toPoint())) {
+    // Un toque que empezó sobre un panel (por ejemplo arrastrando un slider) sigue
+    // siendo del panel hasta que se levanta el lápiz, aunque se salga de él.
+    const bool overPanel = childAt(event->position().toPoint()) != nullptr;
+    if (m_tabletOnPanel || (m_drag == Drag::None && !m_tabletDown && overPanel)) {
+        if (event->type() == QEvent::TabletPress)
+            m_tabletOnPanel = true;
+        else if (event->type() == QEvent::TabletRelease && event->buttons() == Qt::NoButton)
+            m_tabletOnPanel = false;
         setHover(m_hoverPos, false);
         event->ignore();
         return;

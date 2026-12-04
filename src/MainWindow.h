@@ -5,6 +5,7 @@
 #include "Theme.h"
 
 #include <QMainWindow>
+#include <QPointer>
 #include <QToolButton>
 
 #include <map>
@@ -58,6 +59,7 @@ private:
     void addToolButton(QWidget* panel, const QString& icon, const QString& tip, Tool tool);
     void addDisabledButton(QWidget* panel, const QString& icon, const QString& tip);
     void showToolPopup(Tool tool, QToolButton* anchor);
+    void closeToolPopup();
     Theme resolveTheme() const;
     void setThemeMode(ThemeMode mode);
     void applyTheme(const Theme& theme);
@@ -76,6 +78,8 @@ private:
     void updateTitle();
     void exportPng();
 
+    QPointer<QFrame> m_toolPopup;   // opciones de pincel/goma (se borra sola si se destruye)
+    Tool m_popupTool = Tool::Brush;
     Document m_doc;
     QString m_path;                          // archivo actual (vacío = todavía sin guardar)
     unsigned long long m_savedRevision = 0;  // revisión del documento al guardar

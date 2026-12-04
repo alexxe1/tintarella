@@ -102,6 +102,7 @@ private:
     Drag m_drag = Drag::None;
     bool m_spaceHeld = false;
     bool m_tabletDown = false;
+    bool m_tabletOnPanel = false;   // el toque actual del lápiz empezó sobre un panel flotante
     bool m_erasing = false;
     QPointF m_pressPos;
     QPointF m_dragAnchor;     // punto del lienzo que queda "pegado" al puntero
