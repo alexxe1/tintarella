@@ -4,11 +4,13 @@
 #include "Theme.h"
 
 #include <QColor>
+#include <QPainterPath>
+#include <QPolygonF>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QWidget>
 
-enum class Tool { Brush, Eraser, Eyedropper, Hand };
+enum class Tool { Brush, Eraser, Eyedropper, Hand, Select, Lasso };
 enum class Background { Plain, Dots, Grid, Lines };
 
 // Widget del lienzo: muestra el documento, maneja pan/zoom y convierte la
@@ -45,6 +47,12 @@ public:
     bool hasFloating() const { return m_floating; }
     void commitFloating();
     void cancelFloating();
+    // Selección (rectángulo o lazo). Con una selección activa el pincel y la goma solo
+    // actúan adentro, y Ctrl+T transforma solo lo seleccionado.
+    bool hasSelection() const { return !m_selection.isEmpty(); }
+    void deselect();
+    void deleteSelection();    // borra los píxeles seleccionados de la capa actual
+    QImage copySelection();    // píxeles seleccionados de la capa actual (nula si no hay)
     void transformLayer();   // levanta el contenido de la capa actual para moverlo/escalarlo
     void undo();
     void redo();
@@ -71,7 +79,7 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
 
 private:
-    enum class Drag { None, Paint, Line, Pan, Zoom, Float };
+    enum class Drag { None, Paint, Line, Pan, Zoom, Float, Select };
     enum class Grab { None, Move, TopLeft, TopRight, BottomLeft, BottomRight, Rotate };
 
     // Vista: widget = (lienzo - origen) * zoom
@@ -91,6 +99,9 @@ private:
     void updateCursor();
     Grab floatHit(QPointF widgetPos) const;   // qué parte de la imagen flotante está bajo el puntero
     QRectF floatWidgetRect() const;
+    QRect selectionContentBounds(const Layer& layer) const;   // selección ∩ lo dibujado en la capa
+    QImage liftSelection(const Layer& layer, const QRect& bounds) const;
+    void eraseSelection(Layer& layer, const QRect& bounds);    // (dentro de un trazo de deshacer abierto)
     void clearFloating();                     // olvida la imagen flotante (sin tocar el documento)
     void setHover(QPointF pos, bool valid);
     QRect ringRect() const;
@@ -143,6 +154,13 @@ private:
     QRectF m_floatStartRect;     // al empezar a arrastrar
     QPointF m_floatPress;
     Grab m_floatGrab = Grab::None;
+
+    // Selección, en coordenadas del lienzo
+    QPainterPath m_selection;
+    QPolygonF m_lasso;
+    QPointF m_selAnchor;
+    QPainterPath m_floatSelection;   // selección que se está transformando
+    QRectF m_floatOrigRect;          // y el rectángulo del que salió
 
     QPointF m_hoverPos;
     bool m_hoverValid = false;

@@ -229,6 +229,26 @@ void Canvas::paintEvent(QPaintEvent* event) {
         p.restore();
     }
 
+    // Selección: relleno suave + borde blanco con trazo oscuro punteado (se ve sobre cualquier fondo)
+    if (!m_selection.isEmpty() && !m_floating) {
+        QTransform toWidgetSpace;
+        toWidgetSpace.scale(m_zoom, m_zoom);
+        toWidgetSpace.translate(-m_origin.x(), -m_origin.y());
+        const QPainterPath outline = toWidgetSpace.map(m_selection);
+        QColor tint = m_accent;
+        tint.setAlpha(36);
+        p.setPen(Qt::NoPen);
+        p.setBrush(tint);
+        p.drawPath(outline);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(Qt::white, 3));
+        p.drawPath(outline);
+        QPen dashed(QColor(30, 30, 30), 1.5);
+        dashed.setDashPattern({4, 4});
+        p.setPen(dashed);
+        p.drawPath(outline);
+    }
+
     // Vista previa de la línea recta
     if (m_drag == Drag::Line) {
         const QColor c = m_erasing ? QColor(200, 200, 200, 160) : m_color;
@@ -310,6 +330,8 @@ void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
             } else {
                 p.setBrush(m_color);
             }
+            if (!m_selection.isEmpty())
+                p.setClipPath(m_selection.translated(-tr.topLeft()));   // solo se pinta adentro de la selección
             p.translate(-tr.topLeft());
             for (const Dab& dab : dabs)
                 p.drawEllipse(dab.center, dab.radius, dab.radius);
@@ -384,6 +406,11 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
         }
     } else if (button == Qt::RightButton || m_tool == Tool::Eyedropper) {
         pickColor(pos);
+    } else if (button == Qt::LeftButton && (m_tool == Tool::Select || m_tool == Tool::Lasso)) {
+        m_drag = Drag::Select;
+        m_selAnchor = toCanvas(pos);
+        m_lasso = QPolygonF() << m_selAnchor;
+        m_selection = QPainterPath();   // empezar una selección nueva reemplaza la anterior
     } else if (button == Qt::LeftButton) {
         m_erasing = m_tool == Tool::Eraser || eraserTip;
         const QPointF c = toCanvas(pos);
@@ -469,6 +496,21 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
         update();
         break;
     }
+    case Drag::Select: {
+        const QPointF cur = toCanvas(pos);
+        QPainterPath path;
+        path.setFillRule(Qt::WindingFill);
+        if (m_tool == Tool::Select) {
+            path.addRect(QRectF(m_selAnchor, cur).normalized());
+        } else {
+            m_lasso << cur;
+            path.addPolygon(m_lasso);
+            path.closeSubpath();
+        }
+        m_selection = path;
+        update();
+        break;
+    }
     case Drag::None:
         break;
     }
@@ -484,6 +526,11 @@ void Canvas::pointerUp() {
         m_nextDabDistance = 0.0;
         stampSegment(m_lineStart, m_linePressure, m_lineEnd, m_linePressure);
         m_doc->endStroke();
+    }
+    if (m_drag == Drag::Select) {
+        const QRectF r = m_selection.boundingRect();
+        if (r.width() * m_zoom < 4 || r.height() * m_zoom < 4)
+            m_selection = QPainterPath();   // un toque sin arrastrar quita la selección
     }
     m_drag = Drag::None;
     updateCursor();
@@ -642,6 +689,18 @@ void Canvas::wheelEvent(QWheelEvent* event) {
 }
 
 void Canvas::keyPressEvent(QKeyEvent* event) {
+    if (!m_floating && hasSelection()) {
+        if (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) {
+            deleteSelection();
+            event->accept();
+            return;
+        }
+        if (event->key() == Qt::Key_Escape) {
+            deselect();
+            event->accept();
+            return;
+        }
+    }
     if (m_floating && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
         commitFloating();
         event->accept();
@@ -724,6 +783,7 @@ void Canvas::clearFloating() {
     m_floatImage = QImage();
     m_floatTarget.reset();
     m_floatAngle = 0.0;
+    m_floatSelection = QPainterPath();
     if (m_drag == Drag::Float)
         m_drag = Drag::None;
     updateCursor();
@@ -739,33 +799,120 @@ void Canvas::cancelFloating() {
     clearFloating();
 }
 
-// Ctrl+T: levanta todo lo dibujado en la capa actual como imagen flotante.
-// Mientras flota, la capa queda vacía y el trazo de deshacer sigue abierto: al
-// confirmar se vuelve a pintar en la misma capa y todo cuenta como UN paso.
+// ---- selección
+
+void Canvas::deselect() {
+    if (m_selection.isEmpty())
+        return;
+    m_selection = QPainterPath();
+    update();
+}
+
+QRect Canvas::selectionContentBounds(const Layer& layer) const {
+    return m_selection.boundingRect().toAlignedRect().intersected(Document::layerBounds(layer));
+}
+
+// Copia los píxeles de la capa que caen dentro de la selección. El borde se suaviza
+// usando la forma de la selección como máscara (DestinationIn).
+QImage Canvas::liftSelection(const Layer& layer, const QRect& bounds) const {
+    QImage img(bounds.size(), QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    for (const auto& [key, tile] : layer.tiles)
+        p.drawImage(tileRect(key).topLeft() - bounds.topLeft(), tile);
+    // La máscara es una imagen con la selección dibujada en blanco (con bordes suaves).
+    // Hay que aplicarla sobre TODA la imagen: una operación de composición solo afecta
+    // lo que se dibuja, así que con un simple fillPath lo de afuera de la selección quedaría.
+    QImage mask(bounds.size(), QImage::Format_ARGB32_Premultiplied);
+    mask.fill(Qt::transparent);
+    {
+        QPainter mp(&mask);
+        mp.setRenderHint(QPainter::Antialiasing);
+        mp.fillPath(m_selection.translated(-bounds.topLeft()), Qt::white);
+    }
+    p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+    p.drawImage(0, 0, mask);
+    return img;
+}
+
+// Borra de la capa lo que está dentro de la selección. Hay que llamarlo con un
+// trazo de deshacer abierto (beginStroke): cada tile se guarda antes de tocarlo.
+void Canvas::eraseSelection(Layer& layer, const QRect& bounds) {
+    const TileKey t0 = tileAt(bounds.topLeft());
+    const TileKey t1 = tileAt(bounds.bottomRight());
+    for (int ty = t0.y; ty <= t1.y; ++ty) {
+        for (int tx = t0.x; tx <= t1.x; ++tx) {
+            const TileKey key{tx, ty};
+            if (!layer.tile(key))
+                continue;
+            m_doc->touchTile(key);
+            QPainter p(&layer.tileOrCreate(key));
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+            p.fillPath(m_selection.translated(-tileRect(key).topLeft()), Qt::black);
+        }
+    }
+}
+
+QImage Canvas::copySelection() {
+    if (m_selection.isEmpty())
+        return {};
+    const Layer& layer = m_doc->currentLayer();
+    const QRect bounds = selectionContentBounds(layer);
+    return bounds.isNull() ? QImage() : liftSelection(layer, bounds);
+}
+
+void Canvas::deleteSelection() {
+    if (m_selection.isEmpty() || m_floating || m_drag != Drag::None)
+        return;
+    Layer& layer = m_doc->currentLayer();
+    const QRect bounds = selectionContentBounds(layer);
+    if (bounds.isNull())
+        return;
+    m_doc->beginStroke();
+    eraseSelection(layer, bounds);
+    m_doc->endStroke();
+    update();
+}
+
+// Ctrl+T: levanta el contenido de la capa actual como imagen flotante: solo lo que
+// está dentro de la selección, o todo si no hay selección.
+// Mientras flota, ese contenido ya no está en la capa y el trazo de deshacer sigue
+// abierto: al confirmar se vuelve a pintar en la misma capa y todo cuenta como UN paso.
 void Canvas::transformLayer() {
     if (m_floating || m_drag != Drag::None)
         return;
     const std::shared_ptr<Layer> layer = m_doc->layers[m_doc->current];
-    const QRect bounds = Document::layerBounds(*layer);
+    const bool partial = !m_selection.isEmpty();
+    const QRect bounds = partial ? selectionContentBounds(*layer) : Document::layerBounds(*layer);
     if (bounds.isNull())
-        return;   // capa vacía: nada que transformar
+        return;   // no hay nada que transformar
 
-    QImage img(bounds.size(), QImage::Format_ARGB32_Premultiplied);
-    img.fill(Qt::transparent);
-    {
+    QImage img;
+    if (partial) {
+        img = liftSelection(*layer, bounds);
+    } else {
+        img = QImage(bounds.size(), QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
         QPainter p(&img);
         for (const auto& [key, tile] : layer->tiles)
             p.drawImage(tileRect(key).topLeft() - bounds.topLeft(), tile);
     }
 
     m_doc->beginStroke();
-    for (const auto& entry : layer->tiles)
-        m_doc->touchTile(entry.first);   // guarda el original de cada tile
-    layer->tiles.clear();
+    if (partial) {
+        eraseSelection(*layer, bounds);
+        m_floatSelection = m_selection;   // la selección acompaña a la transformación
+    } else {
+        for (const auto& entry : layer->tiles)
+            m_doc->touchTile(entry.first);   // guarda el original de cada tile
+        layer->tiles.clear();
+    }
 
     m_floatTarget = layer;
     m_floatImage = img;
     m_floatRect = bounds;
+    m_floatOrigRect = bounds;
     m_floating = true;
     emit floatingChanged(true);
     update();
@@ -800,8 +947,20 @@ void Canvas::commitFloating() {
         p.rotate(m_floatAngle);
         p.drawImage(local, m_floatImage);
     }
+    // Si se transformaba una selección, la selección se mueve/escala/gira igual que la imagen.
+    QPainterPath movedSelection;
+    if (!m_floatSelection.isEmpty()) {
+        QTransform tr;
+        tr.translate(m_floatRect.center().x(), m_floatRect.center().y());
+        tr.rotate(m_floatAngle);
+        tr.scale(m_floatRect.width() / m_floatOrigRect.width(), m_floatRect.height() / m_floatOrigRect.height());
+        tr.translate(-m_floatOrigRect.center().x(), -m_floatOrigRect.center().y());
+        movedSelection = tr.map(m_floatSelection);
+    }
     std::shared_ptr<Layer> layer = m_floatTarget;
-    clearFloating();   // limpia el estado flotante (y avisa a la interfaz)
+    clearFloating();
+    if (!movedSelection.isEmpty())
+        m_selection = movedSelection;   // limpia el estado flotante (y avisa a la interfaz)
 
     if (!layer) {
         m_doc->addLayer(T("Image"), false);   // pegar se deshace de a un paso: quita los píxeles

@@ -281,6 +281,11 @@ void MainWindow::buildMenus() {
     auto* redo = edit->addAction(T("Redo"), m_canvas, &Canvas::redo);
     redo->setShortcuts({QKeySequence(QStringLiteral("Ctrl+Shift+Z")), QKeySequence(QStringLiteral("Ctrl+Y"))});
     edit->addSeparator();
+    edit->addAction(T("Copy"), QKeySequence::Copy, this, &MainWindow::copySelection);
+    edit->addAction(T("Cut"), QKeySequence::Cut, this, &MainWindow::cutSelection);
+    edit->addAction(T("Delete selection"), m_canvas, &Canvas::deleteSelection);
+    edit->addAction(T("Deselect"), QKeySequence(QStringLiteral("Ctrl+D")), m_canvas, &Canvas::deselect);
+    edit->addSeparator();
     edit->addAction(T("Transform layer"), QKeySequence(QStringLiteral("Ctrl+T")), m_canvas, &Canvas::transformLayer);
     edit->addAction(T("Paste image"), QKeySequence::Paste, this, &MainWindow::paste);
 
@@ -336,7 +341,7 @@ void MainWindow::buildMenus() {
             QStringLiteral("<b>Tintarella 0.1</b><br>%1<br><br>%2<br>%3")
                 .arg(T("Raster notebook for graphics tablets."),
                      T("Space: pan · Ctrl+Space: zoom · Shift: straight line"),
-                     T("B: brush · E: eraser · I: eyedropper · H: hand · X: toggle active color")));
+                     T("B: brush · E: eraser · I: eyedropper · H: hand · M: select · L: lasso · X: toggle active color")));
     });
 
     // Atajos de herramientas, activos en toda la ventana.
@@ -350,6 +355,8 @@ void MainWindow::buildMenus() {
     shortcut("E", [this] { m_canvas->setTool(Tool::Eraser); });
     shortcut("I", [this] { m_canvas->setTool(Tool::Eyedropper); });
     shortcut("H", [this] { m_canvas->setTool(Tool::Hand); });
+    shortcut("M", [this] { m_canvas->setTool(Tool::Select); });
+    shortcut("L", [this] { m_canvas->setTool(Tool::Lasso); });
     shortcut("X", [this] { setActiveColor(1 - m_active); });
 }
 
@@ -421,13 +428,13 @@ void MainWindow::buildOverlays() {
 
     // Herramientas
     m_toolsPanel = makePanel();
-    addDisabledButton(m_toolsPanel, QStringLiteral("select"), T("Selection"));
+    addToolButton(m_toolsPanel, QStringLiteral("select"), T("Rectangle select (M)"), Tool::Select);
     addToolButton(m_toolsPanel, QStringLiteral("brush"), T("Brush (B)"), Tool::Brush);
     addToolButton(m_toolsPanel, QStringLiteral("eraser"), T("Eraser (E)"), Tool::Eraser);
     addDisabledButton(m_toolsPanel, QStringLiteral("fill"), T("Fill"));
     addDisabledButton(m_toolsPanel, QStringLiteral("shapes"), T("Shapes"));
     addToolButton(m_toolsPanel, QStringLiteral("eyedropper"), T("Eyedropper (I)"), Tool::Eyedropper);
-    addDisabledButton(m_toolsPanel, QStringLiteral("lasso"), T("Lasso"));
+    addToolButton(m_toolsPanel, QStringLiteral("lasso"), T("Lasso (L)"), Tool::Lasso);
     addToolButton(m_toolsPanel, QStringLiteral("hand"), T("Hand (H or hold Space)"), Tool::Hand);
 
     // Botón de capas + panel desplegable
@@ -739,6 +746,18 @@ void MainWindow::refreshLayers() {
     }
     m_layerList->setCurrentRow(layerIndexForRow(m_doc.current));
     m_refreshingLayers = false;
+}
+
+// Copia los píxeles seleccionados de la capa actual al portapapeles (Ctrl+V los pega flotando).
+void MainWindow::copySelection() {
+    const QImage img = m_canvas->copySelection();
+    if (!img.isNull())
+        QApplication::clipboard()->setImage(img);
+}
+
+void MainWindow::cutSelection() {
+    copySelection();
+    m_canvas->deleteSelection();
 }
 
 void MainWindow::paste() {

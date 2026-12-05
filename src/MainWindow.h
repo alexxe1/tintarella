@@ -89,6 +89,8 @@ private:
     void refreshLayers();
     int layerIndexForRow(int row) const;
     void paste();
+    void copySelection();
+    void cutSelection();
     void newDocument();
     void openDocument();
     bool saveDocument();
