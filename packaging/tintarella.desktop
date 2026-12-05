@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Tintarella
+GenericName=Raster notebook
+GenericName[es]=Cuaderno raster
+Comment=Notebook for graphics tablets: infinite canvas, layers and pen pressure
+Comment[es]=Cuaderno para tableta gráfica: lienzo infinito, capas y presión del lápiz
+Exec=tintarella
+Icon=tintarella
+Terminal=false
+Categories=Graphics;Education;
+StartupWMClass=tintarella

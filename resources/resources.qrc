@@ -16,9 +16,14 @@
   <file alias="eye-off.svg">icons/eye-off.svg</file>
   <file alias="check.svg">icons/check.svg</file>
   <file alias="close.svg">icons/close.svg</file>
-</qresource><qresource prefix="/i18n">
+  <file alias="shape-line.svg">icons/shape-line.svg</file>
+  <file alias="shape-rect.svg">icons/shape-rect.svg</file>
+  <file alias="shape-ellipse.svg">icons/shape-ellipse.svg</file>
+  <file alias="shape-arrow.svg">icons/shape-arrow.svg</file>
+  <file alias="shape-filled.svg">icons/shape-filled.svg</file>
+  <file alias="app.svg">icons/app.svg</file>
+</qresource>
+<qresource prefix="/i18n">
   <file alias="es.json">i18n/es.json</file>
-  <file alias="check.svg">icons/check.svg</file>
-  <file alias="close.svg">icons/close.svg</file>
 </qresource>
 </RCC>

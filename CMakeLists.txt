@@ -27,3 +27,10 @@ if(MSVC)
 else()
     target_compile_options(tintarella PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+# cmake --install build --prefix ~/.local
+include(GNUInstallDirs)
+install(TARGETS tintarella RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES packaging/tintarella.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES resources/icons/app.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+        RENAME tintarella.svg)

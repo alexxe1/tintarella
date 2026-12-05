@@ -14,6 +14,7 @@
 
 class QFrame;
 class QLabel;
+class QTimer;
 class QListWidget;
 class LayerDelegate;
 class ColorPicker;
@@ -41,8 +42,8 @@ private:
     bool m_active = false;
 };
 
-// Botón de herramienta. Si la herramienta tiene opciones (pincel, goma) dibuja un
-// triangulito abajo a la derecha: avisa que volver a tocarlo despliega el panel.
+// Botón de herramienta. Si la herramienta tiene opciones (pincel, goma, cubeta, formas) dibuja un
+// triangulito arriba a la izquierda: avisa que volver a tocarlo despliega el panel.
 class ToolButton : public QToolButton {
 public:
     using QToolButton::QToolButton;
@@ -75,7 +76,7 @@ private:
     QFrame* makePanel();
     QToolButton* makeButton(const QString& icon, const QString& tip, QWidget* parent);
     void addToolButton(QWidget* panel, const QString& icon, const QString& tip, Tool tool);
-    void addDisabledButton(QWidget* panel, const QString& icon, const QString& tip);
+    void showToast(const QString& text);
     void showToolPopup(Tool tool, QToolButton* anchor);
     void closeToolPopup();
     void showColorPicker();
@@ -115,6 +116,8 @@ private:
     QFrame* m_floatPanel = nullptr;   // ✓ / ✕ mientras hay una imagen flotante
     QWidget* m_zoomPanel = nullptr;
     QLabel* m_zoomLabel = nullptr;
+    QLabel* m_toast = nullptr;        // aviso corto sobre el lienzo
+    QTimer* m_toastTimer = nullptr;
 
     SwatchButton* m_swatches[2] = {nullptr, nullptr};
     QColor m_colors[2] = {QColor(30, 30, 30), Qt::white};   // principal, secundario
@@ -123,7 +126,7 @@ private:
     Theme m_theme = lightTheme();
     ThemeMode m_mode = ThemeMode::System;
     bool m_systemDark = false;
-    std::vector<std::pair<QToolButton*, QString>> m_icons;   // para recolorearlos al cambiar de tema
+    std::vector<std::pair<QPointer<QToolButton>, QString>> m_icons;   // para recolorearlos al cambiar de tema
     LayerDelegate* m_layerDelegate = nullptr;
 
     std::map<Tool, QToolButton*> m_toolButtons;

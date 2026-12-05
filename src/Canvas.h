@@ -4,14 +4,25 @@
 #include "Theme.h"
 
 #include <QColor>
+#include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QWidget>
 
-enum class Tool { Brush, Eraser, Eyedropper, Hand, Select, Lasso };
+enum class Tool { Brush, Eraser, Eyedropper, Hand, Select, Lasso, Fill, Shapes };
 enum class Background { Plain, Dots, Grid, Lines };
+enum class ShapeKind { Line, Rectangle, Ellipse, Arrow };
+
+// Valores por defecto de las opciones de cada herramienta (a esto vuelve "Reset to defaults").
+namespace defaults {
+constexpr int brushSize = 4;
+constexpr int eraserSize = 30;
+constexpr double smoothing = 0.35;
+constexpr int shapeSize = 4;
+constexpr double fillTolerance = 0.20;
+} // namespace defaults
 
 // Widget del lienzo: muestra el documento, maneja pan/zoom y convierte la
 // entrada del lápiz (o del mouse) en trazos.
@@ -34,6 +45,16 @@ public:
     double smoothing() const { return m_smoothing; }
     void setSmoothing(double amount);   // 0 = sin suavizado, 1 = máximo
 
+    int shapeSize() const { return m_shapeSize; }
+    void setShapeSize(int px);
+    ShapeKind shapeKind() const { return m_shapeKind; }
+    void setShapeKind(ShapeKind kind) { m_shapeKind = kind; }
+    bool shapeFilled() const { return m_shapeFilled; }
+    void setShapeFilled(bool filled) { m_shapeFilled = filled; }
+    double fillTolerance() const { return m_fillTolerance; }
+    void setFillTolerance(double amount);   // 0 = solo el mismo color, 1 = cualquiera
+
+    Background background() const { return m_background; }
     void setBackground(Background bg);
     void setTheme(const Theme& theme);   // color del papel y del fondo punteado/cuadriculado
     double zoom() const { return m_zoom; }
@@ -65,6 +86,7 @@ signals:
     void zoomChanged(double zoom);
     void floatingChanged(bool active);   // aparece o desaparece una imagen flotante
     void layersChanged();                // se creó una capa desde el lienzo
+    void message(const QString& text);   // aviso corto para mostrar al usuario
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -80,7 +102,7 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
 
 private:
-    enum class Drag { None, Paint, Line, Pan, Zoom, Float, Select };
+    enum class Drag { None, Paint, Line, Pan, Zoom, Float, Select, Shape };
     enum class Grab { None, Move, TopLeft, TopRight, BottomLeft, BottomRight, Rotate };
 
     // Vista: widget = (lienzo - origen) * zoom
@@ -96,6 +118,14 @@ private:
     void stampSegment(QPointF a, double pa, QPointF b, double pb);
     double dabRadius(double pressure) const;
     QPointF snappedLineEnd(QPointF canvasPos) const;
+    QPointF shapeEnd(QPointF canvasPos, bool constrain) const;   // extremo de la forma (Shift = cuadrado/círculo o 15°)
+    void paintShape(QPainter& p, QPointF a, QPointF b) const;     // dibuja la forma en coordenadas del lienzo
+    void commitShape();
+    void floodFill(QPointF widgetPos);
+    // Pinta una imagen sobre la capa actual (respeta la selección) como un solo paso de deshacer.
+    // `over` (opcional, del mismo tamaño) se dibuja después, encima, en el mismo paso.
+    void compositeOntoLayer(const QImage& image, QPoint topLeft, QPainter::CompositionMode mode,
+                            const QImage* over = nullptr);
     void pickColor(QPointF widgetPos);
     void updateCursor();
     Grab floatHit(QPointF widgetPos) const;   // qué parte de la imagen flotante está bajo el puntero
@@ -119,9 +149,14 @@ private:
     QColor m_handleFill = Qt::white;
     QColor m_lineColor{222, 225, 232};
     Background m_background = Background::Dots;
-    int m_brushSize = 4;
-    int m_eraserSize = 30;
-    double m_smoothing = 0.35;
+    int m_brushSize = defaults::brushSize;
+    int m_eraserSize = defaults::eraserSize;
+    double m_smoothing = defaults::smoothing;
+    int m_shapeSize = defaults::shapeSize;
+    ShapeKind m_shapeKind = ShapeKind::Line;
+    bool m_shapeFilled = false;
+    double m_fillTolerance = defaults::fillTolerance;
+    QPointF m_shapeStart, m_shapeEndPos;   // forma en curso (coordenadas del lienzo)
 
     QPointF m_origin;    // punto del lienzo que está en la esquina (0,0) del widget
     double m_zoom = 1.0;

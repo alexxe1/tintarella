@@ -2,6 +2,7 @@
 #include "MainWindow.h"
 
 #include <QApplication>
+#include <QIcon>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QSettings>
@@ -14,6 +15,8 @@ int main(int argc, char* argv[]) {
     const bool systemDark = QApplication::palette().color(QPalette::Window).lightness() < 128;
     QApplication::setOrganizationName(QStringLiteral("Tintarella"));
     QApplication::setApplicationName(QStringLiteral("Tintarella"));
+    QApplication::setDesktopFileName(QStringLiteral("tintarella"));   // enlaza la ventana con el .desktop (ícono en el dock)
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/app.svg")));
     QApplication::setStyle(QStringLiteral("Fusion"));   // respeta bien las paletas propias
 
     // Idioma: inglés por defecto. También se carga la traducción de Qt (botones

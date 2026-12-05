@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QPolygonF>
 #include <QPaintEvent>
 #include <QTabletEvent>
 
@@ -92,6 +93,8 @@ void Canvas::setTool(Tool tool) {
 void Canvas::setBrushSize(int px) { m_brushSize = std::clamp(px, 1, 500); update(); }
 void Canvas::setEraserSize(int px) { m_eraserSize = std::clamp(px, 1, 500); update(); }
 void Canvas::setSmoothing(double amount) { m_smoothing = std::clamp(amount, 0.0, 1.0); }
+void Canvas::setShapeSize(int px) { m_shapeSize = std::clamp(px, 1, 200); }
+void Canvas::setFillTolerance(double amount) { m_fillTolerance = std::clamp(amount, 0.0, 1.0); }
 
 void Canvas::setBackground(Background bg) {
     m_background = bg;
@@ -267,6 +270,15 @@ void Canvas::paintEvent(QPaintEvent* event) {
         p.drawLine(toWidget(m_lineStart), toWidget(m_lineEnd));
     }
 
+    // Vista previa de la forma
+    if (m_drag == Drag::Shape) {
+        p.save();
+        p.scale(m_zoom, m_zoom);
+        p.translate(-m_origin.x(), -m_origin.y());
+        paintShape(p, m_shapeStart, m_shapeEndPos);
+        p.restore();
+    }
+
     // Contorno del pincel
     const bool painting = (m_tool == Tool::Brush || m_tool == Tool::Eraser) && !m_floating;
     if (m_hoverValid && painting && !m_spaceHeld && (m_drag == Drag::None || m_drag == Drag::Paint)) {
@@ -377,6 +389,200 @@ QPointF Canvas::snappedLineEnd(QPointF c) const {
     return m_lineStart + QPointF(std::cos(angle), std::sin(angle)) * len;
 }
 
+// ---------------------------------------------------------------- formas
+
+QPointF Canvas::shapeEnd(QPointF c, bool constrain) const {
+    if (!constrain)
+        return c;
+    const QPointF v = c - m_shapeStart;
+    if (m_shapeKind == ShapeKind::Line || m_shapeKind == ShapeKind::Arrow) {
+        // Ángulos de a 15°, igual que la línea recta del pincel.
+        const double step = kSnapDegrees * std::numbers::pi / 180.0;
+        const double angle = std::round(std::atan2(v.y(), v.x()) / step) * step;
+        return m_shapeStart + QPointF(std::cos(angle), std::sin(angle)) * std::hypot(v.x(), v.y());
+    }
+    // Rectángulo / elipse: cuadrado / círculo.
+    const double side = std::max(std::abs(v.x()), std::abs(v.y()));
+    return m_shapeStart + QPointF(v.x() < 0 ? -side : side, v.y() < 0 ? -side : side);
+}
+
+// Dibuja la forma de a→b. El painter ya viene en coordenadas del lienzo
+// (la vista previa y el resultado final usan esta misma función).
+void Canvas::paintShape(QPainter& p, QPointF a, QPointF b) const {
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(m_color, m_shapeSize, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    const bool fill = m_shapeFilled && (m_shapeKind != ShapeKind::Line);
+    p.setBrush(fill ? QBrush(m_color) : QBrush(Qt::NoBrush));
+    switch (m_shapeKind) {
+    case ShapeKind::Line:
+        p.drawLine(a, b);
+        break;
+    case ShapeKind::Rectangle:
+        p.drawRect(QRectF(a, b).normalized());
+        break;
+    case ShapeKind::Ellipse:
+        p.drawEllipse(QRectF(a, b).normalized());
+        break;
+    case ShapeKind::Arrow: {
+        p.drawLine(a, b);
+        const QPointF v = b - a;
+        const double len = std::hypot(v.x(), v.y());
+        if (len < 1.0)
+            break;
+        // Dos trazos hacia atrás desde la punta (o un triángulo, si está activado "Filled").
+        const double head = std::max(14.0, 4.0 * m_shapeSize);
+        const double base = std::atan2(v.y(), v.x()) + std::numbers::pi;
+        const double spread = 28.0 * std::numbers::pi / 180.0;
+        const QPointF left = b + QPointF(std::cos(base + spread), std::sin(base + spread)) * head;
+        const QPointF right = b + QPointF(std::cos(base - spread), std::sin(base - spread)) * head;
+        if (m_shapeFilled) {
+            p.drawPolygon(QPolygonF({b, left, right}));
+        } else {
+            p.drawLine(b, left);
+            p.drawLine(b, right);
+        }
+        break;
+    }
+    }
+}
+
+void Canvas::commitShape() {
+    if (QLineF(m_shapeStart, m_shapeEndPos).length() * m_zoom < 2.0)
+        return;   // un toque sin arrastrar no dibuja nada
+    const double margin = m_shapeSize + std::max(14.0, 4.0 * m_shapeSize) + 2.0;
+    const QRect area = QRectF(m_shapeStart, m_shapeEndPos).normalized()
+                           .adjusted(-margin, -margin, margin, margin).toAlignedRect();
+    QImage img(area.size(), QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    {
+        QPainter p(&img);
+        p.translate(-area.topLeft());
+        paintShape(p, m_shapeStart, m_shapeEndPos);
+    }
+    compositeOntoLayer(img, area.topLeft(), QPainter::CompositionMode_SourceOver);
+}
+
+// ---------------------------------------------------------------- relleno
+
+// Cubeta: rellena la zona del mismo color (con tolerancia) que rodea al toque. Mira
+// lo que se ve en pantalla (todas las capas) pero pinta en la capa actual, DEBAJO de
+// lo que ya hay: así los trazos conservan sus bordes suaves. Si la zona no está
+// cerrada (el relleno llega al borde de lo visible) no hace nada y avisa.
+void Canvas::floodFill(QPointF widgetPos) {
+    constexpr int kMaxSide = 4096;
+    const QPoint click(int(std::floor(toCanvas(widgetPos).x())), int(std::floor(toCanvas(widgetPos).y())));
+    QRect area = QRectF(toCanvas(QPointF(0, 0)), toCanvas(QPointF(width(), height()))).toAlignedRect();
+    if (area.width() > kMaxSide || area.height() > kMaxSide)
+        area = QRect(click.x() - kMaxSide / 2, click.y() - kMaxSide / 2, kMaxSide, kMaxSide);
+    if (!area.contains(click) || area.width() < 3 || area.height() < 3)
+        return;
+
+    const QImage img = m_doc->render(area, m_paper).convertToFormat(QImage::Format_RGB32);
+    const int w = img.width(), h = img.height();
+    auto pixel = [&](int x, int y) { return reinterpret_cast<const QRgb*>(img.constScanLine(y))[x]; };
+
+    const QRgb seed = pixel(click.x() - area.x(), click.y() - area.y());
+    const int tol = int(m_fillTolerance * 255.0);
+    auto matches = [&](QRgb c) {
+        return std::max({std::abs(qRed(c) - qRed(seed)), std::abs(qGreen(c) - qGreen(seed)),
+                         std::abs(qBlue(c) - qBlue(seed))}) <= tol;
+    };
+
+    // Relleno por líneas (scanline): en vez de apilar cada píxel se apilan tramos horizontales.
+    std::vector<unsigned char> mask(size_t(w) * h, 0);
+    std::vector<QPoint> stack{{click.x() - area.x(), click.y() - area.y()}};
+    int minX = w, minY = h, maxX = -1, maxY = -1;
+    bool leaks = false;
+    while (!stack.empty()) {
+        const QPoint s = stack.back();
+        stack.pop_back();
+        const size_t row = size_t(s.y()) * w;
+        if (mask[row + s.x()] || !matches(pixel(s.x(), s.y())))
+            continue;
+        int x0 = s.x(), x1 = s.x();
+        while (x0 > 0 && !mask[row + x0 - 1] && matches(pixel(x0 - 1, s.y())))
+            --x0;
+        while (x1 < w - 1 && !mask[row + x1 + 1] && matches(pixel(x1 + 1, s.y())))
+            ++x1;
+        for (int x = x0; x <= x1; ++x)
+            mask[row + x] = 1;
+        minX = std::min(minX, x0);
+        maxX = std::max(maxX, x1);
+        minY = std::min(minY, s.y());
+        maxY = std::max(maxY, s.y());
+        if (x0 == 0 || x1 == w - 1 || s.y() == 0 || s.y() == h - 1)
+            leaks = true;
+        for (int dy : {-1, 1}) {
+            const int y = s.y() + dy;
+            if (y < 0 || y >= h)
+                continue;
+            // Un punto de partida por cada tramo del renglón vecino.
+            bool inRun = false;
+            for (int x = x0; x <= x1; ++x) {
+                const bool ok = !mask[size_t(y) * w + x] && matches(pixel(x, y));
+                if (ok && !inRun)
+                    stack.push_back({x, y});
+                inRun = ok;
+            }
+        }
+    }
+    if (leaks) {
+        emit message(T("This area isn't closed (or doesn't fit on screen)."));
+        return;
+    }
+
+    // Dos capas de relleno: el "núcleo" (la zona exacta) reemplaza lo que haya, así volver a
+    // rellenar cambia el color; y un anillo de 1 px más, pero DEBAJO de lo dibujado, que tapa
+    // los bordes suaves (antialiasing) del trazo sin pisarlo.
+    const QRect box(minX - 1, minY - 1, maxX - minX + 3, maxY - minY + 3);
+    QImage out(box.size(), QImage::Format_ARGB32_Premultiplied);
+    QImage core(box.size(), QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+    core.fill(Qt::transparent);
+    const QRgb color = m_color.rgba();
+    auto filled = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && mask[size_t(y) * w + x]; };
+    for (int y = 0; y < box.height(); ++y) {
+        auto* dst = reinterpret_cast<QRgb*>(out.scanLine(y));
+        auto* mid = reinterpret_cast<QRgb*>(core.scanLine(y));
+        for (int x = 0; x < box.width(); ++x) {
+            const int mx = box.x() + x, my = box.y() + y;
+            if (filled(mx, my))
+                mid[x] = qPremultiply(color);
+            if (filled(mx, my) || filled(mx - 1, my) || filled(mx + 1, my) || filled(mx, my - 1) || filled(mx, my + 1))
+                dst[x] = qPremultiply(color);
+        }
+    }
+    compositeOntoLayer(out, area.topLeft() + box.topLeft(), QPainter::CompositionMode_DestinationOver, &core);
+}
+
+void Canvas::compositeOntoLayer(const QImage& image, QPoint topLeft, QPainter::CompositionMode mode,
+                                const QImage* over) {
+    Layer& layer = m_doc->currentLayer();
+    const QRect target(topLeft, image.size());
+    const TileKey t0 = tileAt(target.topLeft());
+    const TileKey t1 = tileAt(target.bottomRight());
+    m_doc->beginStroke();
+    for (int ty = t0.y; ty <= t1.y; ++ty) {
+        for (int tx = t0.x; tx <= t1.x; ++tx) {
+            const TileKey key{tx, ty};
+            const QRect tr = tileRect(key);
+            m_doc->touchTile(key);
+            QPainter p(&layer.tileOrCreate(key));
+            p.setRenderHint(QPainter::Antialiasing);
+            if (!m_doc->selection.isEmpty())
+                p.setClipPath(m_doc->selection.translated(-tr.topLeft()));
+            p.setCompositionMode(mode);
+            p.drawImage(target.topLeft() - tr.topLeft(), image);
+            if (over) {
+                p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+                p.drawImage(target.topLeft() - tr.topLeft(), *over);
+            }
+        }
+    }
+    m_doc->endStroke();
+    update();
+}
+
 void Canvas::pickColor(QPointF widgetPos) {
     const QPointF c = toCanvas(widgetPos);
     m_color = m_doc->sampleColor(QPoint(int(std::floor(c.x())), int(std::floor(c.y()))), m_paper);
@@ -423,6 +629,11 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
         m_lasso = QPolygonF() << m_selAnchor;
         m_selBefore = m_doc->selection;
         m_doc->selection = QPainterPath();   // empezar una selección nueva reemplaza la anterior
+    } else if (button == Qt::LeftButton && m_tool == Tool::Fill) {
+        floodFill(pos);
+    } else if (button == Qt::LeftButton && m_tool == Tool::Shapes) {
+        m_drag = Drag::Shape;
+        m_shapeStart = m_shapeEndPos = toCanvas(pos);
     } else if (button == Qt::LeftButton) {
         m_erasing = m_tool == Tool::Eraser || eraserTip;
         const QPointF c = toCanvas(pos);
@@ -456,6 +667,10 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
     case Drag::Line:
         m_lineEnd = snappedLineEnd(toCanvas(pos));
         m_linePressure = std::max(m_linePressure, pressure);
+        update();
+        break;
+    case Drag::Shape:
+        m_shapeEndPos = shapeEnd(toCanvas(pos), QApplication::keyboardModifiers() & Qt::ShiftModifier);
         update();
         break;
     case Drag::Pan:
@@ -539,6 +754,8 @@ void Canvas::pointerUp() {
         stampSegment(m_lineStart, m_linePressure, m_lineEnd, m_linePressure);
         m_doc->endStroke();
     }
+    if (m_drag == Drag::Shape)
+        commitShape();
     if (m_drag == Drag::Select) {
         const QRectF r = m_doc->selection.boundingRect();
         if (r.width() * m_zoom < 4 || r.height() * m_zoom < 4)

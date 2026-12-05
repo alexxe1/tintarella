@@ -33,6 +33,8 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 
 using i18n::T;
 
@@ -57,6 +59,7 @@ QListWidget QLineEdit { background: @panel@; color: @ink@; border: 2px solid @bo
 QToolButton#joinLeft { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 QToolButton#joinRight { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; }
 QFrame#panel QLineEdit { background: @panel@; color: @ink@; border: 2px solid @border@; border-radius: 10px; padding: 6px 10px; font-size: 18px; min-height: 30px; }
+QLabel#toast { background: @panel@; color: @ink@; border: 2px solid @border@; border-radius: 12px; padding: 10px 18px; font-size: 15px; }
 QSlider { min-height: 44px; }
 QSlider::groove:horizontal { height: 14px; background: @track@; border-radius: 7px; }
 QSlider::sub-page:horizontal { background: @accentStrong@; border-radius: 7px; }
@@ -112,6 +115,11 @@ QIcon themedIcon(const QString& name, const QColor& color) {
     painter.end();
     pixmap.setDevicePixelRatio(2.0);
     return QIcon(pixmap);
+}
+
+// Las herramientas con opciones muestran un triangulito y abren un panel al tocarlas de nuevo.
+bool toolHasOptions(Tool tool) {
+    return tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::Fill || tool == Tool::Shapes;
 }
 
 } // namespace
@@ -226,6 +234,19 @@ MainWindow::MainWindow(bool systemDark) {
     setCentralWidget(m_canvas);
     m_canvas->installEventFilter(this);
 
+    // Preferencias guardadas de las herramientas (si no hay, los valores por defecto).
+    {
+        QSettings s;
+        m_canvas->setBrushSize(s.value(QStringLiteral("brush/size"), defaults::brushSize).toInt());
+        m_canvas->setSmoothing(s.value(QStringLiteral("brush/smoothing"), defaults::smoothing).toDouble());
+        m_canvas->setEraserSize(s.value(QStringLiteral("eraser/size"), defaults::eraserSize).toInt());
+        m_canvas->setShapeSize(s.value(QStringLiteral("shapes/size"), defaults::shapeSize).toInt());
+        m_canvas->setShapeKind(static_cast<ShapeKind>(std::clamp(s.value(QStringLiteral("shapes/kind"), 0).toInt(), 0, 3)));
+        m_canvas->setShapeFilled(s.value(QStringLiteral("shapes/filled"), false).toBool());
+        m_canvas->setFillTolerance(s.value(QStringLiteral("fill/tolerance"), defaults::fillTolerance).toDouble());
+        m_canvas->setBackground(static_cast<Background>(std::clamp(s.value(QStringLiteral("view/background"), 1).toInt(), 0, 3)));
+    }
+
     buildMenus();
     buildOverlays();
 
@@ -240,6 +261,7 @@ MainWindow::MainWindow(bool systemDark) {
             layoutOverlays();
     });
     connect(m_canvas, &Canvas::layersChanged, this, &MainWindow::refreshLayers);
+    connect(m_canvas, &Canvas::message, this, &MainWindow::showToast);
     connect(m_canvas, &Canvas::colorPicked, this, [this](const QColor& color) {
         m_colors[m_active] = color;   // el cuentagotas reemplaza el color activo
         if (m_colorPicker)
@@ -300,9 +322,12 @@ void MainWindow::buildMenus() {
         {T("Lines"), Background::Lines},
     };
     for (const auto& [name, bg] : backgrounds) {
-        QAction* a = bgMenu->addAction(name, this, [this, bg] { m_canvas->setBackground(bg); });
+        QAction* a = bgMenu->addAction(name, this, [this, bg] {
+            m_canvas->setBackground(bg);
+            QSettings().setValue(QStringLiteral("view/background"), int(bg));
+        });
         a->setCheckable(true);
-        a->setChecked(bg == Background::Dots);
+        a->setChecked(bg == m_canvas->background());
         bgGroup->addAction(a);
     }
     QMenu* themeMenu = view->addMenu(T("Theme"));
@@ -342,7 +367,7 @@ void MainWindow::buildMenus() {
             QStringLiteral("<b>Tintarella 0.1</b><br>%1<br><br>%2<br>%3")
                 .arg(T("Raster notebook for graphics tablets."),
                      T("Space: pan · Ctrl+Space: zoom · Shift: straight line"),
-                     T("B: brush · E: eraser · I: eyedropper · H: hand · M: select · L: lasso · X: toggle active color")));
+                     T("B: brush · E: eraser · G: fill · U: shapes · I: eyedropper · H: hand · M: select · L: lasso · X: toggle active color")));
     });
 
     // Atajos de herramientas, activos en toda la ventana.
@@ -358,6 +383,8 @@ void MainWindow::buildMenus() {
     shortcut("H", [this] { m_canvas->setTool(Tool::Hand); });
     shortcut("M", [this] { m_canvas->setTool(Tool::Select); });
     shortcut("L", [this] { m_canvas->setTool(Tool::Lasso); });
+    shortcut("G", [this] { m_canvas->setTool(Tool::Fill); });
+    shortcut("U", [this] { m_canvas->setTool(Tool::Shapes); });
     shortcut("X", [this] { setActiveColor(1 - m_active); });
 }
 
@@ -376,7 +403,7 @@ QFrame* MainWindow::makePanel() {
 QToolButton* MainWindow::makeButton(const QString& icon, const QString& tip, QWidget* parent) {
     auto* b = new ToolButton(parent);
     b->setIcon(themedIcon(icon, m_theme.ink));
-    m_icons.emplace_back(b, icon);
+    m_icons.emplace_back(QPointer<QToolButton>(b), icon);
     b->setIconSize(QSize(kIconSize, kIconSize));
     b->setFixedSize(kButtonSize, kButtonSize);
     b->setToolTip(tip);
@@ -386,7 +413,7 @@ QToolButton* MainWindow::makeButton(const QString& icon, const QString& tip, QWi
 }
 
 void MainWindow::addToolButton(QWidget* panel, const QString& icon, const QString& tip, Tool tool) {
-    const bool hasOptions = tool == Tool::Brush || tool == Tool::Eraser;
+    const bool hasOptions = toolHasOptions(tool);
     auto* b = static_cast<ToolButton*>(makeButton(
         icon, hasOptions ? tip + T(" · tap again for options") : tip, panel));
     b->setHasOptions(hasOptions);
@@ -395,7 +422,7 @@ void MainWindow::addToolButton(QWidget* panel, const QString& icon, const QStrin
     m_toolButtons[tool] = b;
     connect(b, &QToolButton::clicked, this, [this, b, tool] {
         // Tocar la herramienta que ya está activa abre sus opciones.
-        if (m_canvas->tool() == tool && (tool == Tool::Brush || tool == Tool::Eraser))
+        if (m_canvas->tool() == tool && toolHasOptions(tool))
             showToolPopup(tool, b);
         else
             m_canvas->setTool(tool);
@@ -403,9 +430,13 @@ void MainWindow::addToolButton(QWidget* panel, const QString& icon, const QStrin
     });
 }
 
-void MainWindow::addDisabledButton(QWidget* panel, const QString& icon, const QString& tip) {
-    QToolButton* b = makeButton(icon, tip + T(" (coming soon)"), panel);
-    b->setEnabled(false);
+void MainWindow::showToast(const QString& text) {
+    m_toast->setText(text);
+    m_toast->adjustSize();
+    m_toast->move((m_canvas->width() - m_toast->width()) / 2, m_canvas->height() - m_toast->height() - 80);
+    m_toast->show();
+    m_toast->raise();
+    m_toastTimer->start(2600);
 }
 
 void MainWindow::buildOverlays() {
@@ -432,8 +463,8 @@ void MainWindow::buildOverlays() {
     addToolButton(m_toolsPanel, QStringLiteral("select"), T("Rectangle select (M)"), Tool::Select);
     addToolButton(m_toolsPanel, QStringLiteral("brush"), T("Brush (B)"), Tool::Brush);
     addToolButton(m_toolsPanel, QStringLiteral("eraser"), T("Eraser (E)"), Tool::Eraser);
-    addDisabledButton(m_toolsPanel, QStringLiteral("fill"), T("Fill"));
-    addDisabledButton(m_toolsPanel, QStringLiteral("shapes"), T("Shapes"));
+    addToolButton(m_toolsPanel, QStringLiteral("fill"), T("Fill bucket (G)"), Tool::Fill);
+    addToolButton(m_toolsPanel, QStringLiteral("shapes"), T("Shapes (U)"), Tool::Shapes);
     addToolButton(m_toolsPanel, QStringLiteral("eyedropper"), T("Eyedropper (I)"), Tool::Eyedropper);
     addToolButton(m_toolsPanel, QStringLiteral("lasso"), T("Lasso (L)"), Tool::Lasso);
     addToolButton(m_toolsPanel, QStringLiteral("hand"), T("Hand (H or hold Space)"), Tool::Hand);
@@ -501,6 +532,15 @@ void MainWindow::buildOverlays() {
     connect(placeButton, &QToolButton::clicked, m_canvas, &Canvas::commitFloating);
     connect(discardButton, &QToolButton::clicked, m_canvas, &Canvas::cancelFloating);
     m_floatPanel->hide();
+
+    // Aviso corto (por ejemplo "esta zona no está cerrada")
+    m_toast = new QLabel(m_canvas);
+    m_toast->setObjectName(QStringLiteral("toast"));
+    m_toast->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_toast->hide();
+    m_toastTimer = new QTimer(this);
+    m_toastTimer->setSingleShot(true);
+    connect(m_toastTimer, &QTimer::timeout, m_toast, &QWidget::hide);
 
     // Zoom (abajo a la izquierda)
     m_zoomPanel = new QWidget(m_canvas);
@@ -582,6 +622,8 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
     if (sameTool)
         return;   // tocar otra vez el mismo botón lo cierra
 
+    std::erase_if(m_icons, [](const auto& entry) { return entry.first.isNull(); });   // íconos de paneles ya cerrados
+
     auto* popup = new QFrame(m_canvas);
     popup->setObjectName(QStringLiteral("panel"));
     popup->setAttribute(Qt::WA_NoMousePropagation);
@@ -591,7 +633,9 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
     grid->setVerticalSpacing(4);
 
     int row = 0;
-    auto addSlider = [&](const QString& label, int min, int max, int value,
+    std::vector<std::function<void()>> resets;   // lo que hace "Reset to defaults", una acción por opción
+    // `save` guarda la preferencia (QSettings) además de aplicarla al lienzo.
+    auto addSlider = [&](const QString& label, int min, int max, int value, int defaultValue,
                          const QString& suffix, auto onChange) {
         auto* name = new QLabel(label, popup);
         auto* slider = new QSlider(Qt::Horizontal, popup);
@@ -611,17 +655,87 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
             valueLabel->setText(QString::number(v) + suffix);
             onChange(v);
         });
+        resets.push_back([slider, defaultValue] { slider->setValue(defaultValue); });
+    };
+    auto remember = [](const char* key, const QVariant& value) {
+        QSettings().setValue(QString::fromLatin1(key), value);
     };
 
-    if (tool == Tool::Brush) {
-        addSlider(T("Size"), 1, 200, m_canvas->brushSize(), QStringLiteral(" px"),
-                  [this](int v) { m_canvas->setBrushSize(v); });
-        addSlider(T("Smoothing"), 0, 100, qRound(m_canvas->smoothing() * 100), QStringLiteral(" %"),
-                  [this](int v) { m_canvas->setSmoothing(v / 100.0); });
-    } else {
-        addSlider(T("Size"), 1, 300, m_canvas->eraserSize(), QStringLiteral(" px"),
-                  [this](int v) { m_canvas->setEraserSize(v); });
+    switch (tool) {
+    case Tool::Brush:
+        addSlider(T("Size"), 1, 200, m_canvas->brushSize(), defaults::brushSize, QStringLiteral(" px"),
+                  [this, remember](int v) { m_canvas->setBrushSize(v); remember("brush/size", v); });
+        addSlider(T("Smoothing"), 0, 100, qRound(m_canvas->smoothing() * 100), qRound(defaults::smoothing * 100),
+                  QStringLiteral(" %"),
+                  [this, remember](int v) { m_canvas->setSmoothing(v / 100.0); remember("brush/smoothing", v / 100.0); });
+        break;
+    case Tool::Eraser:
+        addSlider(T("Size"), 1, 300, m_canvas->eraserSize(), defaults::eraserSize, QStringLiteral(" px"),
+                  [this, remember](int v) { m_canvas->setEraserSize(v); remember("eraser/size", v); });
+        break;
+    case Tool::Fill:
+        addSlider(T("Tolerance"), 0, 100, qRound(m_canvas->fillTolerance() * 100), qRound(defaults::fillTolerance * 100),
+                  QStringLiteral(" %"),
+                  [this, remember](int v) { m_canvas->setFillTolerance(v / 100.0); remember("fill/tolerance", v / 100.0); });
+        break;
+    case Tool::Shapes: {
+        // Fila de botones: Línea · Rectángulo · Elipse · Flecha | Relleno
+        auto* kinds = new QWidget(popup);
+        auto* kindsLayout = new QHBoxLayout(kinds);
+        kindsLayout->setContentsMargins(0, 0, 0, 0);
+        kindsLayout->setSpacing(6);
+        struct KindInfo { ShapeKind kind; const char* icon; QString tip; };
+        const KindInfo infos[] = {
+            {ShapeKind::Line, "shape-line", T("Line")},
+            {ShapeKind::Rectangle, "shape-rect", T("Rectangle")},
+            {ShapeKind::Ellipse, "shape-ellipse", T("Ellipse")},
+            {ShapeKind::Arrow, "shape-arrow", T("Arrow")},
+        };
+        auto buttons = std::make_shared<std::vector<QPointer<QToolButton>>>();
+        auto select = [this, remember, buttons](int index) {
+            m_canvas->setShapeKind(static_cast<ShapeKind>(index));
+            remember("shapes/kind", index);
+            for (int i = 0; i < int(buttons->size()); ++i)
+                if ((*buttons)[i])
+                    (*buttons)[i]->setChecked(i == index);
+        };
+        for (int i = 0; i < 4; ++i) {
+            QToolButton* b = makeButton(QString::fromLatin1(infos[i].icon), infos[i].tip, kinds);
+            b->setCheckable(true);
+            b->setChecked(infos[i].kind == m_canvas->shapeKind());
+            buttons->push_back(b);
+            connect(b, &QToolButton::clicked, popup, [select, i] { select(i); });
+        }
+        kindsLayout->addSpacing(10);
+        QToolButton* filled = makeButton(QStringLiteral("shape-filled"), T("Filled"), kinds);
+        filled->setCheckable(true);
+        filled->setChecked(m_canvas->shapeFilled());
+        connect(filled, &QToolButton::toggled, popup, [this, remember](bool on) {
+            m_canvas->setShapeFilled(on);
+            remember("shapes/filled", on);
+        });
+        kindsLayout->addStretch();
+        grid->addWidget(kinds, row++, 0, 1, 3);
+        addSlider(T("Stroke"), 1, 100, m_canvas->shapeSize(), defaults::shapeSize, QStringLiteral(" px"),
+                  [this, remember](int v) { m_canvas->setShapeSize(v); remember("shapes/size", v); });
+        resets.push_back([select, filled] { select(0); filled->setChecked(false); });
+        break;
     }
+    default:
+        break;
+    }
+
+    // "Reset to defaults": vuelve cada opción de este panel a su valor original (y lo guarda).
+    auto* reset = new QToolButton(popup);
+    reset->setText(T("Reset to defaults"));
+    reset->setMinimumHeight(48);
+    reset->setStyleSheet(QStringLiteral("padding: 0 20px; font-size: 15px;"));
+    reset->setFocusPolicy(Qt::NoFocus);
+    grid->addWidget(reset, row++, 0, 1, 3, Qt::AlignRight);
+    connect(reset, &QToolButton::clicked, popup, [resets] {
+        for (const auto& fn : resets)
+            fn();
+    });
 
     popup->adjustSize();
     // Debajo de la barra de herramientas (no del botón), con un margen para que no quede pegado.
@@ -671,7 +785,8 @@ void MainWindow::applyTheme(const Theme& t) {
     setStyleSheet(styleSheetFor(t));
     m_canvas->setTheme(t);
     for (auto& [button, name] : m_icons)
-        button->setIcon(themedIcon(name, t.ink));
+        if (button)   // los botones del panel de opciones pueden haberse destruido
+            button->setIcon(themedIcon(name, t.ink));
     m_layerDelegate->setTheme(t, themedIcon(QStringLiteral("eye"), t.ink),
                               themedIcon(QStringLiteral("eye-off"), t.muted));
     m_layerList->viewport()->update();
