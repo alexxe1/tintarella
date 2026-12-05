@@ -30,7 +30,7 @@ El selector de color tiene un aro de tono con un cuadrado de saturación/valor, 
 
 ### Selección, transformación, pegar y capas
 
-Se selecciona con un rectángulo o con el lazo. Con algo seleccionado solo se pinta adentro, y Ctrl+T permite mover, escalar o rotar solo esa parte (para rotar se agarra un poco más afuera de una esquina). Las selecciones entran en el historial de deshacer.
+Se selecciona con un rectángulo, con el lazo o con la varita mágica (un toque selecciona un objeto dibujado entero). Con Shift se suma a la selección y con Alt se resta. Editar > Voltear espeja la selección en horizontal o vertical. Con algo seleccionado solo se pinta adentro, y Ctrl+T permite mover, escalar o rotar solo esa parte (para rotar se agarra un poco más afuera de una esquina). Las selecciones entran en el historial de deshacer.
 
 Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubicar y achicar antes de confirmarlo. Yo lo uso para copiar el ejercicio de un PDF y resolverlo al lado. La imagen pegada queda en su propia capa; las capas se pueden agregar, borrar, renombrar y ocultar.
 
@@ -54,7 +54,7 @@ Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubi
 | B, E | Pincel, goma |
 | G, U | Cubeta, formas |
 | I | Cuentagotas (vuelve a la herramienta anterior) |
-| M, L | Selección rectangular, lazo |
+| M, L, W | Selección rectangular, lazo, varita mágica |
 | X | Alternar color principal y secundario |
 | Ctrl+T | Transformar la capa o la selección |
 | Ctrl+V | Pegar imagen |
@@ -94,11 +94,8 @@ Cada capa es un mapa disperso de tiles de 256×256 que solo se crean donde dibuj
 
 ## Próximamente
 
-- Sumar y restar a una selección con Shift y Alt
 - Mover el contorno de una selección sin sus píxeles
-- Varita mágica para seleccionar un objeto con un toque
 - Modo espejo: dibujar con un eje de simetría (horizontal, vertical o ambos)
-- Voltear una selección en horizontal o vertical
 - Exportar a PDF
 - Render con OpenGL y soporte HiDPI
 - Ejecutables listos para Windows, macOS y Linux en la página de Releases, para la versión 1.0.0

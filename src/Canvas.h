@@ -11,8 +11,10 @@
 #include <QTimer>
 #include <QWidget>
 
-enum class Tool { Brush, Eraser, Eyedropper, Hand, Select, Lasso, Fill, Shapes };
+enum class Tool { Brush, Eraser, Eyedropper, Hand, Select, Lasso, Fill, Shapes, Wand };
 enum class Background { Plain, Dots, Grid, Lines };
+// Cómo se combina una selección nueva con la que ya había (Shift suma, Alt resta).
+enum class SelectMode { Replace, Add, Subtract };
 enum class ShapeKind { Line, Rectangle, Ellipse, Arrow };
 
 // Valores por defecto de las opciones de cada herramienta (a esto vuelve "Reset to defaults").
@@ -73,6 +75,7 @@ public:
     bool hasSelection() const { return !m_doc->selection.isEmpty(); }
     void deselect();
     void selectAll();          // selecciona todo lo dibujado en la capa actual
+    void flipSelection(bool horizontal);   // espeja lo seleccionado (o toda la capa) en su lugar
     void deleteSelection();    // borra los píxeles seleccionados de la capa actual
     QImage copySelection();    // píxeles seleccionados de la capa actual (nula si no hay)
     void transformLayer();   // levanta el contenido de la capa actual para moverlo/escalarlo
@@ -121,6 +124,9 @@ private:
     QPointF shapeEnd(QPointF canvasPos, bool constrain) const;   // extremo de la forma (Shift = cuadrado/círculo o 15°)
     void paintShape(QPainter& p, QPointF a, QPointF b) const;     // dibuja la forma en coordenadas del lienzo
     void commitShape();
+    void wandSelect(QPointF widgetPos, Qt::KeyboardModifiers mods);
+    QRect searchArea(QPoint click) const;   // zona de la vista donde buscan la cubeta y la varita
+    QPainterPath combinedSelection(const QPainterPath& shape) const;   // según m_selMode
     void floodFill(QPointF widgetPos);
     // Pinta una imagen sobre la capa actual (respeta la selección) como un solo paso de deshacer.
     // `over` (opcional, del mismo tamaño) se dibuja después, encima, en el mismo paso.
@@ -195,6 +201,8 @@ private:
     Grab m_floatGrab = Grab::None;
 
     // Selección, en coordenadas del lienzo
+    SelectMode m_selMode = SelectMode::Replace;
+    QPainterPath m_selBase;     // selección sobre la que se suma o resta
     QPainterPath m_selBefore;   // selección al empezar a arrastrar (para deshacer)
     QPolygonF m_lasso;
     QPointF m_selAnchor;

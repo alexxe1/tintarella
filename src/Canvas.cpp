@@ -3,6 +3,8 @@
 #include "I18n.h"
 
 #include <QApplication>
+#include <QBitmap>
+#include <QRegion>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QPolygonF>
@@ -51,6 +53,68 @@ QCursor rotateCursor() {
 constexpr int kLoupeSize = 132;                // diámetro de la lupa del cuentagotas
 constexpr int kLoupeCells = 11;                // píxeles que muestra (11×11)
 constexpr double kPatternSpacing = 32.0;       // separación del fondo (px del lienzo)
+
+// Resultado de un relleno por inundación: la máscara (1 = pertenece a la zona) y su rectángulo.
+struct FloodResult {
+    std::vector<unsigned char> mask;
+    int w = 0, h = 0;
+    int minX = 0, minY = 0, maxX = -1, maxY = -1;
+    bool touchesBorder = false;   // la zona llega al borde de la imagen (no está cerrada)
+    bool empty() const { return maxX < 0; }
+    bool at(int x, int y) const { return x >= 0 && y >= 0 && x < w && y < h && mask[size_t(y) * w + x]; }
+};
+
+// Relleno por líneas (scanline): en vez de apilar cada píxel se apilan tramos horizontales.
+// Un píxel pertenece a la zona si ningún canal (incluido el alfa) difiere del de la semilla en más de `tol`.
+FloodResult floodRegion(const QImage& img, QPoint start, int tol) {
+    FloodResult r;
+    r.w = img.width();
+    r.h = img.height();
+    r.minX = r.w;
+    r.minY = r.h;
+    const int w = r.w, h = r.h;
+    auto pixel = [&](int x, int y) { return reinterpret_cast<const QRgb*>(img.constScanLine(y))[x]; };
+    const QRgb seed = pixel(start.x(), start.y());
+    auto matches = [&](QRgb c) {
+        return std::max({std::abs(qRed(c) - qRed(seed)), std::abs(qGreen(c) - qGreen(seed)),
+                         std::abs(qBlue(c) - qBlue(seed)), std::abs(qAlpha(c) - qAlpha(seed))}) <= tol;
+    };
+    r.mask.assign(size_t(w) * h, 0);
+    std::vector<QPoint> stack{start};
+    while (!stack.empty()) {
+        const QPoint s = stack.back();
+        stack.pop_back();
+        const size_t row = size_t(s.y()) * w;
+        if (r.mask[row + s.x()] || !matches(pixel(s.x(), s.y())))
+            continue;
+        int x0 = s.x(), x1 = s.x();
+        while (x0 > 0 && !r.mask[row + x0 - 1] && matches(pixel(x0 - 1, s.y())))
+            --x0;
+        while (x1 < w - 1 && !r.mask[row + x1 + 1] && matches(pixel(x1 + 1, s.y())))
+            ++x1;
+        for (int x = x0; x <= x1; ++x)
+            r.mask[row + x] = 1;
+        r.minX = std::min(r.minX, x0);
+        r.maxX = std::max(r.maxX, x1);
+        r.minY = std::min(r.minY, s.y());
+        r.maxY = std::max(r.maxY, s.y());
+        if (x0 == 0 || x1 == w - 1 || s.y() == 0 || s.y() == h - 1)
+            r.touchesBorder = true;
+        for (int dy : {-1, 1}) {
+            const int y = s.y() + dy;
+            if (y < 0 || y >= h)
+                continue;
+            bool inRun = false;   // un punto de partida por cada tramo del renglón vecino
+            for (int x = x0; x <= x1; ++x) {
+                const bool ok = !r.mask[size_t(y) * w + x] && matches(pixel(x, y));
+                if (ok && !inRun)
+                    stack.push_back({x, y});
+                inRun = ok;
+            }
+        }
+    }
+    return r;
+}
 
 } // namespace
 
@@ -477,64 +541,94 @@ void Canvas::commitShape() {
 // lo que se ve en pantalla (todas las capas) pero pinta en la capa actual, DEBAJO de
 // lo que ya hay: así los trazos conservan sus bordes suaves. Si la zona no está
 // cerrada (el relleno llega al borde de lo visible) no hace nada y avisa.
-void Canvas::floodFill(QPointF widgetPos) {
+// Lo visible en pantalla (máx. 4096×4096 alrededor del toque). Nulo si el toque queda afuera.
+QRect Canvas::searchArea(QPoint click) const {
     constexpr int kMaxSide = 4096;
-    const QPoint click(int(std::floor(toCanvas(widgetPos).x())), int(std::floor(toCanvas(widgetPos).y())));
     QRect area = QRectF(toCanvas(QPointF(0, 0)), toCanvas(QPointF(width(), height()))).toAlignedRect();
     if (area.width() > kMaxSide || area.height() > kMaxSide)
         area = QRect(click.x() - kMaxSide / 2, click.y() - kMaxSide / 2, kMaxSide, kMaxSide);
     if (!area.contains(click) || area.width() < 3 || area.height() < 3)
+        return {};
+    return area;
+}
+
+// Varita mágica: selecciona el "objeto" bajo el toque, es decir todo lo dibujado que está conectado
+// en la capa actual (o, si se toca un lugar vacío, esa zona vacía cerrada).
+void Canvas::wandSelect(QPointF widgetPos, Qt::KeyboardModifiers mods) {
+    const QPoint click(int(std::floor(toCanvas(widgetPos).x())), int(std::floor(toCanvas(widgetPos).y())));
+    const QRect area = searchArea(click);
+    if (area.isNull())
         return;
 
-    const QImage img = m_doc->render(area, m_paper).convertToFormat(QImage::Format_RGB32);
-    const int w = img.width(), h = img.height();
-    auto pixel = [&](int x, int y) { return reinterpret_cast<const QRgb*>(img.constScanLine(y))[x]; };
-
-    const QRgb seed = pixel(click.x() - area.x(), click.y() - area.y());
-    const int tol = int(m_fillTolerance * 255.0);
-    auto matches = [&](QRgb c) {
-        return std::max({std::abs(qRed(c) - qRed(seed)), std::abs(qGreen(c) - qGreen(seed)),
-                         std::abs(qBlue(c) - qBlue(seed))}) <= tol;
-    };
-
-    // Relleno por líneas (scanline): en vez de apilar cada píxel se apilan tramos horizontales.
-    std::vector<unsigned char> mask(size_t(w) * h, 0);
-    std::vector<QPoint> stack{{click.x() - area.x(), click.y() - area.y()}};
-    int minX = w, minY = h, maxX = -1, maxY = -1;
-    bool leaks = false;
-    while (!stack.empty()) {
-        const QPoint s = stack.back();
-        stack.pop_back();
-        const size_t row = size_t(s.y()) * w;
-        if (mask[row + s.x()] || !matches(pixel(s.x(), s.y())))
-            continue;
-        int x0 = s.x(), x1 = s.x();
-        while (x0 > 0 && !mask[row + x0 - 1] && matches(pixel(x0 - 1, s.y())))
-            --x0;
-        while (x1 < w - 1 && !mask[row + x1 + 1] && matches(pixel(x1 + 1, s.y())))
-            ++x1;
-        for (int x = x0; x <= x1; ++x)
-            mask[row + x] = 1;
-        minX = std::min(minX, x0);
-        maxX = std::max(maxX, x1);
-        minY = std::min(minY, s.y());
-        maxY = std::max(maxY, s.y());
-        if (x0 == 0 || x1 == w - 1 || s.y() == 0 || s.y() == h - 1)
-            leaks = true;
-        for (int dy : {-1, 1}) {
-            const int y = s.y() + dy;
-            if (y < 0 || y >= h)
-                continue;
-            // Un punto de partida por cada tramo del renglón vecino.
-            bool inRun = false;
-            for (int x = x0; x <= x1; ++x) {
-                const bool ok = !mask[size_t(y) * w + x] && matches(pixel(x, y));
-                if (ok && !inRun)
-                    stack.push_back({x, y});
-                inRun = ok;
-            }
-        }
+    // Solo importa si hay algo o no: se aplana la capa a "opaco / transparente".
+    QImage layerImg(area.size(), QImage::Format_ARGB32_Premultiplied);
+    layerImg.fill(Qt::transparent);
+    {
+        QPainter p(&layerImg);
+        for (const auto& [key, tile] : m_doc->currentLayer().tiles)
+            if (tileRect(key).intersects(area))
+                p.drawImage(tileRect(key).topLeft() - area.topLeft(), tile);
     }
+    layerImg = layerImg.convertToFormat(QImage::Format_ARGB32);
+    for (int y = 0; y < layerImg.height(); ++y) {
+        auto* line = reinterpret_cast<QRgb*>(layerImg.scanLine(y));
+        for (int x = 0; x < layerImg.width(); ++x)
+            line[x] = qAlpha(line[x]) > 8 ? 0xFF000000 : 0x00000000;
+    }
+    const QPoint seed = click - area.topLeft();
+    const bool onEmpty = qAlpha(layerImg.pixel(seed)) == 0;
+    const FloodResult region = floodRegion(layerImg, seed, 0);
+    if (region.empty())
+        return;
+    if (onEmpty && region.touchesBorder) {
+        emit message(T("This area isn't closed (or doesn't fit on screen)."));
+        return;
+    }
+
+    QImage bits(region.w, region.h, QImage::Format_Mono);
+    bits.setColorCount(2);
+    bits.setColor(0, qRgb(255, 255, 255));   // 0 = fuera del objeto
+    bits.setColor(1, qRgb(0, 0, 0));         // 1 = dentro (el negro es el "bit encendido" de un QBitmap)
+    bits.fill(0);
+    for (int y = region.minY; y <= region.maxY; ++y)
+        for (int x = region.minX; x <= region.maxX; ++x)
+            if (region.at(x, y))
+                bits.setPixel(x, y, 1);
+    QPainterPath shape;
+    shape.addRegion(QRegion(QBitmap::fromImage(bits)));
+    shape.translate(area.topLeft());
+
+    m_selMode = (mods & Qt::ShiftModifier) ? SelectMode::Add
+              : (mods & Qt::AltModifier) ? SelectMode::Subtract : SelectMode::Replace;
+    m_selBase = m_selMode == SelectMode::Replace ? QPainterPath() : m_doc->selection;
+    const QPainterPath before = m_doc->selection;
+    m_doc->selection = combinedSelection(shape);
+    if (m_doc->selection != before)
+        m_doc->pushSelectionChange(before);
+    update();
+}
+
+QPainterPath Canvas::combinedSelection(const QPainterPath& shape) const {
+    switch (m_selMode) {
+    case SelectMode::Add: return m_selBase.united(shape);
+    case SelectMode::Subtract: return m_selBase.subtracted(shape);
+    case SelectMode::Replace: break;
+    }
+    return shape;
+}
+
+void Canvas::floodFill(QPointF widgetPos) {
+    const QPoint click(int(std::floor(toCanvas(widgetPos).x())), int(std::floor(toCanvas(widgetPos).y())));
+    const QRect area = searchArea(click);
+    if (area.isNull())
+        return;
+
+    const QImage img = m_doc->render(area, m_paper).convertToFormat(QImage::Format_ARGB32);
+    const FloodResult region = floodRegion(img, click - area.topLeft(), int(m_fillTolerance * 255.0));
+    const int w = region.w, h = region.h;
+    const auto& mask = region.mask;
+    const int minX = region.minX, minY = region.minY, maxX = region.maxX, maxY = region.maxY;
+    const bool leaks = region.touchesBorder;
     if (leaks) {
         emit message(T("This area isn't closed (or doesn't fit on screen)."));
         return;
@@ -637,7 +731,13 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
         m_selAnchor = toCanvas(pos);
         m_lasso = QPolygonF() << m_selAnchor;
         m_selBefore = m_doc->selection;
-        m_doc->selection = QPainterPath();   // empezar una selección nueva reemplaza la anterior
+        // Sin teclas, una selección nueva reemplaza la anterior; con Shift se le suma y con Alt se le resta.
+        m_selMode = (mods & Qt::ShiftModifier) ? SelectMode::Add
+                  : (mods & Qt::AltModifier) ? SelectMode::Subtract : SelectMode::Replace;
+        m_selBase = m_selMode == SelectMode::Replace ? QPainterPath() : m_selBefore;
+        m_doc->selection = m_selBase;
+    } else if (button == Qt::LeftButton && m_tool == Tool::Wand) {
+        wandSelect(pos, mods);
     } else if (button == Qt::LeftButton && m_tool == Tool::Fill) {
         floodFill(pos);
     } else if (button == Qt::LeftButton && m_tool == Tool::Shapes) {
@@ -743,7 +843,7 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
             path.addPolygon(m_lasso);
             path.closeSubpath();
         }
-        m_doc->selection = path;
+        m_doc->selection = combinedSelection(path);
         update();
         break;
     }
@@ -768,8 +868,10 @@ void Canvas::pointerUp() {
     if (m_drag == Drag::Select) {
         const QRectF r = m_doc->selection.boundingRect();
         if (r.width() * m_zoom < 4 || r.height() * m_zoom < 4)
-            m_doc->selection = QPainterPath();   // un toque sin arrastrar quita la selección
-        m_doc->pushSelectionChange(m_selBefore);
+            m_doc->selection = m_selMode == SelectMode::Replace ? QPainterPath()   // un toque sin arrastrar quita la selección
+                                                                : m_selBefore;
+        if (m_doc->selection != m_selBefore)
+            m_doc->pushSelectionChange(m_selBefore);
     }
     m_drag = Drag::None;
     updateCursor();
@@ -1184,6 +1286,26 @@ QImage Canvas::copySelection() {
     const Layer& layer = m_doc->currentLayer();
     const QRect bounds = selectionContentBounds(layer);
     return bounds.isNull() ? QImage() : liftSelection(layer, bounds);
+}
+
+// Espeja lo seleccionado (o toda la capa si no hay selección) en su lugar. Reusa la
+// transformación libre: se levanta, se da vuelta la imagen y se confirma, en un solo paso de deshacer.
+void Canvas::flipSelection(bool horizontal) {
+    if (m_floating || m_drag != Drag::None)
+        return;
+    transformLayer();
+    if (!m_floating)
+        return;   // no había nada
+    m_floatImage = m_floatImage.mirrored(horizontal, !horizontal);
+    if (!m_floatSelection.isEmpty()) {
+        const QPointF c = m_floatOrigRect.center();
+        QTransform flip;
+        flip.translate(c.x(), c.y());
+        flip.scale(horizontal ? -1 : 1, horizontal ? 1 : -1);
+        flip.translate(-c.x(), -c.y());
+        m_floatSelection = flip.map(m_floatSelection);   // la selección se espeja junto con los píxeles
+    }
+    commitFloating();
 }
 
 void Canvas::deleteSelection() {

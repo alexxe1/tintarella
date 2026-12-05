@@ -310,6 +310,8 @@ void MainWindow::buildMenus() {
     edit->addAction(T("Deselect"), QKeySequence(QStringLiteral("Ctrl+D")), m_canvas, &Canvas::deselect);
     edit->addSeparator();
     edit->addAction(T("Transform layer"), QKeySequence(QStringLiteral("Ctrl+T")), m_canvas, &Canvas::transformLayer);
+    edit->addAction(T("Flip horizontal"), m_canvas, [this] { m_canvas->flipSelection(true); });
+    edit->addAction(T("Flip vertical"), m_canvas, [this] { m_canvas->flipSelection(false); });
     edit->addAction(T("Paste image"), QKeySequence::Paste, this, &MainWindow::paste);
 
     QMenu* view = menuBar()->addMenu(T("&View"));
@@ -367,7 +369,7 @@ void MainWindow::buildMenus() {
             QStringLiteral("<b>Tintarella 0.1</b><br>%1<br><br>%2<br>%3")
                 .arg(T("Raster notebook for graphics tablets."),
                      T("Space: pan · Ctrl+Space: zoom · Shift: straight line"),
-                     T("B: brush · E: eraser · G: fill · U: shapes · I: eyedropper · H: hand · M: select · L: lasso · X: toggle active color")));
+                     T("B: brush · E: eraser · G: fill · U: shapes · I: eyedropper · H: hand · M: select · L: lasso · W: wand · X: toggle active color")));
     });
 
     // Atajos de herramientas, activos en toda la ventana.
@@ -383,6 +385,7 @@ void MainWindow::buildMenus() {
     shortcut("H", [this] { m_canvas->setTool(Tool::Hand); });
     shortcut("M", [this] { m_canvas->setTool(Tool::Select); });
     shortcut("L", [this] { m_canvas->setTool(Tool::Lasso); });
+    shortcut("W", [this] { m_canvas->setTool(Tool::Wand); });
     shortcut("G", [this] { m_canvas->setTool(Tool::Fill); });
     shortcut("U", [this] { m_canvas->setTool(Tool::Shapes); });
     shortcut("X", [this] { setActiveColor(1 - m_active); });
@@ -467,6 +470,7 @@ void MainWindow::buildOverlays() {
     addToolButton(m_toolsPanel, QStringLiteral("shapes"), T("Shapes (U)"), Tool::Shapes);
     addToolButton(m_toolsPanel, QStringLiteral("eyedropper"), T("Eyedropper (I)"), Tool::Eyedropper);
     addToolButton(m_toolsPanel, QStringLiteral("lasso"), T("Lasso (L)"), Tool::Lasso);
+    addToolButton(m_toolsPanel, QStringLiteral("wand"), T("Magic wand (W)"), Tool::Wand);
     addToolButton(m_toolsPanel, QStringLiteral("hand"), T("Hand (H or hold Space)"), Tool::Hand);
 
     // Botón de capas + panel desplegable

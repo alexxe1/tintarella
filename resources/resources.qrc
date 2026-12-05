@@ -21,6 +21,7 @@
   <file alias="shape-ellipse.svg">icons/shape-ellipse.svg</file>
   <file alias="shape-arrow.svg">icons/shape-arrow.svg</file>
   <file alias="shape-filled.svg">icons/shape-filled.svg</file>
+  <file alias="wand.svg">icons/wand.svg</file>
   <file alias="app.svg">icons/app.svg</file>
 </qresource>
 <qresource prefix="/i18n">

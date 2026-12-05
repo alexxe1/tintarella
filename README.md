@@ -30,7 +30,7 @@ The color picker has a hue ring with a saturation/value square, HSV, RGB and hex
 
 ### Selection, transform, pasting and layers
 
-Select with a rectangle or a lasso. While something is selected, painting only happens inside it, and Ctrl+T lets you move, scale or rotate just that part (grab just outside a corner to rotate). Selections are part of the undo history.
+Select with a rectangle, a lasso or the magic wand (one tap selects a whole drawn object). Hold Shift to add to the selection and Alt to subtract from it. Edit > Flip mirrors the selection horizontally or vertically. While something is selected, painting only happens inside it, and Ctrl+T lets you move, scale or rotate just that part (grab just outside a corner to rotate). Selections are part of the undo history.
 
 Ctrl+V pastes an image from the clipboard as a floating object you can place and resize before committing it. I use it to copy an exercise from a PDF and solve it right beside it. Pasted images land on their own layer; layers can be added, deleted, renamed and hidden.
 
@@ -54,7 +54,7 @@ Ctrl+V pastes an image from the clipboard as a floating object you can place and
 | B, E | Brush, eraser |
 | G, U | Fill bucket, shapes |
 | I | Eyedropper (goes back to the previous tool) |
-| M, L | Rectangle select, lasso |
+| M, L, W | Rectangle select, lasso, magic wand |
 | X | Swap primary and secondary color |
 | Ctrl+T | Transform layer or selection |
 | Ctrl+V | Paste image |
@@ -94,11 +94,8 @@ Each layer is a sparse map of 256×256 tiles, created only where you draw, which
 
 ## Roadmap
 
-- Add to and subtract from a selection with Shift and Alt
 - Move a selection's outline without its pixels
-- Magic wand to select an object with one tap
 - Mirror mode: draw with a symmetry axis (horizontal, vertical or both)
-- Flip a selection horizontally or vertically
 - PDF export
 - OpenGL rendering and HiDPI support
 - Ready-to-run builds for Windows, macOS and Linux on the Releases page, for version 1.0.0
