@@ -846,14 +846,27 @@ void Canvas::floodFill(QPointF widgetPos) {
     out.fill(Qt::transparent);
     core.fill(Qt::transparent);
     const QRgb color = m_color.rgba();
+    const QRgb seedColor = img.pixel(click - area.topLeft());
+    auto sameAsSeed = [&](QRgb p) {
+        return std::abs(qRed(p) - qRed(seedColor)) <= 2 && std::abs(qGreen(p) - qGreen(seedColor)) <= 2
+            && std::abs(qBlue(p) - qBlue(seedColor)) <= 2 && std::abs(qAlpha(p) - qAlpha(seedColor)) <= 2;
+    };
     auto filled = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && mask[size_t(y) * w + x]; };
     for (int y = 0; y < box.height(); ++y) {
         auto* dst = reinterpret_cast<QRgb*>(out.scanLine(y));
         auto* mid = reinterpret_cast<QRgb*>(core.scanLine(y));
         for (int x = 0; x < box.width(); ++x) {
             const int mx = box.x() + x, my = box.y() + y;
-            if (filled(mx, my))
-                mid[x] = qPremultiply(color);
+            if (filled(mx, my)) {
+                // A pixel on the edge of the region that is not exactly the seed color is a soft
+                // (antialiased) pixel of the surrounding stroke: replacing it with the fill makes
+                // a jagged edge, so it only gets the fill underneath (like the ring does).
+                const bool inside = filled(mx - 1, my) && filled(mx + 1, my) && filled(mx, my - 1) && filled(mx, my + 1)
+                                    && filled(mx - 1, my - 1) && filled(mx + 1, my - 1)
+                                    && filled(mx - 1, my + 1) && filled(mx + 1, my + 1);
+                if (inside || sameAsSeed(img.pixel(mx, my)))
+                    mid[x] = qPremultiply(color);
+            }
             if (filled(mx, my) || filled(mx - 1, my) || filled(mx + 1, my) || filled(mx, my - 1) || filled(mx, my + 1))
                 dst[x] = qPremultiply(color);
         }
