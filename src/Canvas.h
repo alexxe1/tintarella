@@ -49,8 +49,9 @@ public:
     void cancelFloating();
     // Selección (rectángulo o lazo). Con una selección activa el pincel y la goma solo
     // actúan adentro, y Ctrl+T transforma solo lo seleccionado.
-    bool hasSelection() const { return !m_selection.isEmpty(); }
+    bool hasSelection() const { return !m_doc->selection.isEmpty(); }
     void deselect();
+    void selectAll();          // selecciona todo lo dibujado en la capa actual
     void deleteSelection();    // borra los píxeles seleccionados de la capa actual
     QImage copySelection();    // píxeles seleccionados de la capa actual (nula si no hay)
     void transformLayer();   // levanta el contenido de la capa actual para moverlo/escalarlo
@@ -99,6 +100,7 @@ private:
     void updateCursor();
     Grab floatHit(QPointF widgetPos) const;   // qué parte de la imagen flotante está bajo el puntero
     QRectF floatWidgetRect() const;
+    QRect selectionWidgetRect() const;
     QRect selectionContentBounds(const Layer& layer) const;   // selección ∩ lo dibujado en la capa
     QImage liftSelection(const Layer& layer, const QRect& bounds) const;
     void eraseSelection(Layer& layer, const QRect& bounds);    // (dentro de un trazo de deshacer abierto)
@@ -156,11 +158,14 @@ private:
     Grab m_floatGrab = Grab::None;
 
     // Selección, en coordenadas del lienzo
-    QPainterPath m_selection;
+    QPainterPath m_selBefore;   // selección al empezar a arrastrar (para deshacer)
     QPolygonF m_lasso;
     QPointF m_selAnchor;
     QPainterPath m_floatSelection;   // selección que se está transformando
     QRectF m_floatOrigRect;          // y el rectángulo del que salió
+
+    QTimer m_antsTimer;          // anima el borde de la selección
+    double m_antsOffset = 0.0;
 
     QPointF m_hoverPos;
     bool m_hoverValid = false;

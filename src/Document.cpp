@@ -62,6 +62,7 @@ void Document::clear() {
     m_undo.clear();
     m_redo.clear();
     m_pending.reset();
+    selection = QPainterPath();
     markChanged();
 }
 
@@ -181,8 +182,12 @@ void Document::touchTile(TileKey k) {
     m_pending->tiles.emplace(k, tile ? tile->copy() : QImage());
 }
 
-void Document::endStroke() {
+void Document::endStroke(const QPainterPath* selectionBefore) {
     if (m_pending && !m_pending->tiles.empty()) {
+        if (selectionBefore) {
+            m_pending->hasSel = true;
+            m_pending->sel = *selectionBefore;
+        }
         m_undo.push_back(std::move(*m_pending));
         if (m_undo.size() > kMaxUndo)
             m_undo.erase(m_undo.begin());
@@ -199,9 +204,29 @@ void Document::abortStroke() {
     }
 }
 
+void Document::pushSelectionChange(const QPainterPath& before) {
+    if (before == selection)
+        return;
+    UndoStep step;
+    step.isSelection = true;
+    step.sel = before;
+    m_undo.push_back(std::move(step));
+    if (m_undo.size() > kMaxUndo)
+        m_undo.erase(m_undo.begin());
+    m_redo.clear();
+}
+
 bool Document::applyStep(UndoStep& step) {
-    if (!step.held)
-        return swapStep(step);
+    if (step.isSelection) {
+        std::swap(selection, step.sel);
+        return true;
+    }
+    if (!step.held) {
+        const bool ok = swapStep(step);
+        if (ok && step.hasSel)
+            std::swap(selection, step.sel);   // la selección vuelve junto con los píxeles
+        return ok;
+    }
 
     const auto it = std::find(layers.begin(), layers.end(), step.held);
     if (it != layers.end()) {
@@ -244,8 +269,10 @@ bool Document::undo() {
         UndoStep step = std::move(m_undo.back());
         m_undo.pop_back();
         if (applyStep(step)) {
+            const bool selectionOnly = step.isSelection;
             m_redo.push_back(std::move(step));
-            markChanged();
+            if (!selectionOnly)
+                markChanged();   // cambiar la selección no es una modificación del documento
             return true;
         }
     }
@@ -257,8 +284,10 @@ bool Document::redo() {
         UndoStep step = std::move(m_redo.back());
         m_redo.pop_back();
         if (applyStep(step)) {
+            const bool selectionOnly = step.isSelection;
             m_undo.push_back(std::move(step));
-            markChanged();
+            if (!selectionOnly)
+                markChanged();
             return true;
         }
     }
@@ -361,6 +390,7 @@ bool Document::load(const QString& path, QString* error) {
     m_undo.clear();
     m_redo.clear();
     m_pending.reset();
+    selection = QPainterPath();
     markChanged();
     return true;
 }

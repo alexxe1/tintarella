@@ -284,6 +284,7 @@ void MainWindow::buildMenus() {
     edit->addAction(T("Copy"), QKeySequence::Copy, this, &MainWindow::copySelection);
     edit->addAction(T("Cut"), QKeySequence::Cut, this, &MainWindow::cutSelection);
     edit->addAction(T("Delete selection"), m_canvas, &Canvas::deleteSelection);
+    edit->addAction(T("Select all"), QKeySequence::SelectAll, m_canvas, &Canvas::selectAll);
     edit->addAction(T("Deselect"), QKeySequence(QStringLiteral("Ctrl+D")), m_canvas, &Canvas::deselect);
     edit->addSeparator();
     edit->addAction(T("Transform layer"), QKeySequence(QStringLiteral("Ctrl+T")), m_canvas, &Canvas::transformLayer);

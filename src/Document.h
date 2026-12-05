@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QImage>
+#include <QPainterPath>
 #include <QRect>
 #include <QString>
 
@@ -60,6 +61,7 @@ public:
     // Índice 0 = capa de abajo.
     std::vector<std::shared_ptr<Layer>> layers;
     int current = 0;
+    QPainterPath selection;   // en coordenadas del lienzo; vacía = no hay selección
 
     void clear();
     Layer& currentLayer() { return *layers[current]; }
@@ -85,7 +87,11 @@ public:
     // copia. Deshacer/rehacer intercambia esas copias con el contenido actual.
     void beginStroke();
     void touchTile(TileKey k);
-    void endStroke();
+    // Si el trazo también cambió la selección, se pasa cómo estaba antes: Deshacer la
+    // devuelve junto con los píxeles, en un solo paso.
+    void endStroke(const QPainterPath* selectionBefore = nullptr);
+    // Registra un cambio de selección (ya aplicado a `selection`) para poder deshacerlo.
+    void pushSelectionChange(const QPainterPath& before);
     void abortStroke();   // descarta el trazo en curso y devuelve los tiles a como estaban
     bool undo();
     bool redo();
@@ -100,6 +106,11 @@ private:
         TileMap tiles;
         std::shared_ptr<Layer> held;
         int index = 0;
+        // Selección: en un paso de solo-selección (`isSelection`) o junto a un cambio de
+        // píxeles (`hasSel`) se guarda la selección "de la otra punta", y aplicar el paso la intercambia.
+        bool isSelection = false;
+        bool hasSel = false;
+        QPainterPath sel;
     };
     bool applyStep(UndoStep& step);
     static bool swapStep(UndoStep& step);
