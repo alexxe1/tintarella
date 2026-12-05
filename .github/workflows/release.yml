@@ -68,7 +68,7 @@ jobs:
           path: Tintarella-windows-x64.zip
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
