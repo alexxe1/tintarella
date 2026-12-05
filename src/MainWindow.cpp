@@ -1028,8 +1028,6 @@ void MainWindow::copySelection() {
 }
 
 void MainWindow::cutSelection() {
-    if (!m_canvas->hasSelection())
-        return;
     copySelection();
     m_canvas->deleteSelection();
 }

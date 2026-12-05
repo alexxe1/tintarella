@@ -1451,19 +1451,9 @@ void Canvas::eraseSelection(Layer& layer, const QRect& bounds) {
 }
 
 QImage Canvas::copySelection() {
+    if (m_doc->selection.isEmpty())
+        return {};
     const Layer& layer = m_doc->currentLayer();
-    if (m_doc->selection.isEmpty()) {
-        // Sin selección se copia toda la capa (para pegarla en otra parte o en otro documento).
-        const QRect all = Document::layerBounds(layer);
-        if (all.isNull())
-            return {};
-        QImage img(all.size(), QImage::Format_ARGB32_Premultiplied);
-        img.fill(Qt::transparent);
-        QPainter p(&img);
-        for (const auto& [key, tile] : layer.tiles)
-            p.drawImage(tileRect(key).topLeft() - all.topLeft(), tile);
-        return img;
-    }
     const QRect bounds = selectionContentBounds(layer);
     return bounds.isNull() ? QImage() : liftSelection(layer, bounds);
 }
