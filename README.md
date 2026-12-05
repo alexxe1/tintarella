@@ -8,8 +8,7 @@
 
 <p align="center"><a href="README.es.md">Leer en español</a></p>
 
-<!-- GIF 1: docs/screenshots/hero.gif (see docs/screenshots/LEEME.md) -->
-<!-- <p align="center"><img src="docs/screenshots/hero.gif" width="800" alt="Writing in Tintarella with a pen"></p> -->
+<p align="center"><img src="docs/screenshots/hero.gif" width="800" alt="Writing in Tintarella with a pen"></p>
 
 I study with a Wacom tablet on Linux and kept missing Leonardo, a Windows notebook app whose workflow I liked. Nothing on Linux felt comfortable with a pen, so I built the notebook I wanted: big buttons you can hit without aiming, smooth strokes, and a page that never runs out. I use it every day for notes and exercises.
 
@@ -19,47 +18,30 @@ I study with a Wacom tablet on Linux and kept missing Leonardo, a Windows notebo
 
 Pressure changes the stroke width. Smoothing is on by default: the brush trails the pen slightly, so handwriting comes out clean even when you write fast. Hold Shift for a straight line that snaps to 15° steps. Tap the active tool again to open its options (size, smoothing), which are remembered between sessions.
 
-<!-- GIF 2: docs/screenshots/brush.gif -->
-<!-- <img src="docs/screenshots/brush.gif" width="700" alt="Brush options and smoothing"> -->
+<img src="docs/screenshots/smoothing.gif" width="700" alt="Brush options and smoothing">
 
-### Fill bucket and shapes
+### Shapes, fill bucket and colors
 
-The bucket fills closed areas with an adjustable tolerance. If the area has a gap, it tells you instead of flooding the page, and the fill goes under your lines so their edges stay smooth. Shapes covers lines, rectangles, ellipses and arrows, outlined or filled; Shift gives squares, circles and 15° angles.
+Shapes covers lines, rectangles, ellipses and arrows, outlined or filled; Shift gives squares, circles and 15° angles. The bucket fills closed areas with an adjustable tolerance. If the area has a gap it tells you instead of flooding the page, and the fill goes under your lines so their edges stay smooth.
 
-<!-- GIF 3: docs/screenshots/fill-shapes.gif -->
-<!-- <img src="docs/screenshots/fill-shapes.gif" width="700" alt="Drawing shapes and filling them"> -->
+The color picker has a hue ring with a saturation/value square, HSV, RGB and hex input, and six quick colors. You keep a primary and a secondary color (X swaps them) and the eyedropper writes into whichever is active.
 
-### Selection and free transform
+<img src="docs/screenshots/colors.gif" width="700" alt="Drawing shapes, filling them and choosing colors">
+
+### Selection, transform, pasting and layers
 
 Select with a rectangle or a lasso. While something is selected, painting only happens inside it, and Ctrl+T lets you move, scale or rotate just that part (grab just outside a corner to rotate). Selections are part of the undo history.
 
-<!-- GIF 4: docs/screenshots/transform.gif -->
-<!-- <img src="docs/screenshots/transform.gif" width="700" alt="Lasso selection, move, scale and rotate"> -->
+Ctrl+V pastes an image from the clipboard as a floating object you can place and resize before committing it. I use it to copy an exercise from a PDF and solve it right beside it. Pasted images land on their own layer; layers can be added, deleted, renamed and hidden.
 
-### Paste the problem next to your work
-
-Ctrl+V pastes an image from the clipboard as a floating object you can place and resize before committing it. I use it to copy the exercise from a PDF and solve it right beside it.
-
-<!-- GIF 5: docs/screenshots/paste.gif -->
-<!-- <img src="docs/screenshots/paste.gif" width="700" alt="Pasting an exercise from a PDF"> -->
-
-### Color picker
-
-A hue ring with a saturation/value square, plus HSV, RGB and hex input and six quick colors. You keep a primary and a secondary color (X swaps them) and the eyedropper writes into whichever is active.
-
-<!-- GIF 6: docs/screenshots/color.gif -->
-<!-- <img src="docs/screenshots/color.gif" width="700" alt="Choosing a color"> -->
+<img src="docs/screenshots/transform.gif" width="700" alt="Lasso selection, transform, pasting an image and layers">
 
 ### And also
 
 - Infinite canvas with plain, dotted, grid or ruled paper, zoom from 5% to 3200%
-- Layers you can add, delete, rename and hide (adding and deleting can be undone)
 - Light and dark themes, or follow the system
 - English and Spanish interface
 - Its own `.tnt` format, saved atomically, plus PNG export
-
-<!-- Static image: docs/screenshots/themes.png -->
-<!-- <img src="docs/screenshots/themes.png" width="800" alt="Light and dark themes"> -->
 
 ## Shortcuts
 
@@ -113,6 +95,11 @@ Each layer is a sparse map of 256×256 tiles, created only where you draw, which
 
 - Add to and subtract from a selection with Shift and Alt
 - Move a selection's outline without its pixels
+- Magic wand to select an object with one tap
+- Mirror mode: draw with a symmetry axis (horizontal, vertical or both)
+- Flip a selection horizontally or vertically
+- A magnifier on the eyedropper that shows the color you are about to pick
+- Better eraser: right now it can take more than one pass to erase a line
 - PDF export
 - OpenGL rendering and HiDPI support
 

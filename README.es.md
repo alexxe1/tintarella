@@ -8,8 +8,7 @@
 
 <p align="center"><a href="README.md">Read in English</a></p>
 
-<!-- GIF 1: docs/screenshots/hero.gif (ver docs/screenshots/LEEME.md) -->
-<!-- <p align="center"><img src="docs/screenshots/hero.gif" width="800" alt="Escribiendo en Tintarella con lápiz"></p> -->
+<p align="center"><img src="docs/screenshots/hero.gif" width="800" alt="Escribiendo en Tintarella con lápiz"></p>
 
 Estudio con una Wacom en Linux y extrañaba Leonardo, un cuaderno para Windows cuyo flujo de trabajo me gustaba. Nada en Linux me resultaba cómodo con lápiz, así que armé el cuaderno que quería: botones grandes a los que se les acierta sin apuntar, trazos suaves y una hoja que no se termina. Lo uso todos los días para apuntes y ejercicios.
 
@@ -19,47 +18,30 @@ Estudio con una Wacom en Linux y extrañaba Leonardo, un cuaderno para Windows c
 
 La presión cambia el grosor del trazo. El suavizado viene activado: el pincel sigue al lápiz con un pequeño retraso, y la letra sale prolija aunque escribas rápido. Con Shift se traza una línea recta que se ajusta de a 15°. Tocando de nuevo la herramienta activa se abren sus opciones (tamaño, suavizado), que se recuerdan entre sesiones.
 
-<!-- GIF 2: docs/screenshots/brush.gif -->
-<!-- <img src="docs/screenshots/brush.gif" width="700" alt="Opciones del pincel y suavizado"> -->
+<img src="docs/screenshots/smoothing.gif" width="700" alt="Opciones del pincel y suavizado">
 
-### Cubeta de relleno y formas
+### Formas, cubeta y colores
 
-La cubeta rellena zonas cerradas, con tolerancia ajustable. Si la zona tiene un hueco te avisa en vez de pintar toda la hoja, y el relleno queda debajo de las líneas para que sus bordes sigan suaves. Las formas son línea, rectángulo, elipse y flecha, con borde o rellenas; Shift da cuadrados, círculos y ángulos de 15°.
+Las formas son línea, rectángulo, elipse y flecha, con borde o rellenas; Shift da cuadrados, círculos y ángulos de 15°. La cubeta rellena zonas cerradas, con tolerancia ajustable. Si la zona tiene un hueco te avisa en vez de pintar toda la hoja, y el relleno queda debajo de las líneas para que sus bordes sigan suaves.
 
-<!-- GIF 3: docs/screenshots/fill-shapes.gif -->
-<!-- <img src="docs/screenshots/fill-shapes.gif" width="700" alt="Dibujando formas y rellenándolas"> -->
+El selector de color tiene un aro de tono con un cuadrado de saturación/valor, entrada en HSV, RGB o hexadecimal y seis colores rápidos. Hay un color principal y uno secundario (X los alterna), y el cuentagotas escribe en el que esté activo.
 
-### Selección y transformación libre
+<img src="docs/screenshots/colors.gif" width="700" alt="Dibujando formas, rellenándolas y eligiendo colores">
+
+### Selección, transformación, pegar y capas
 
 Se selecciona con un rectángulo o con el lazo. Con algo seleccionado solo se pinta adentro, y Ctrl+T permite mover, escalar o rotar solo esa parte (para rotar se agarra un poco más afuera de una esquina). Las selecciones entran en el historial de deshacer.
 
-<!-- GIF 4: docs/screenshots/transform.gif -->
-<!-- <img src="docs/screenshots/transform.gif" width="700" alt="Selección con lazo, mover, escalar y rotar"> -->
+Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubicar y achicar antes de confirmarlo. Yo lo uso para copiar el ejercicio de un PDF y resolverlo al lado. La imagen pegada queda en su propia capa; las capas se pueden agregar, borrar, renombrar y ocultar.
 
-### La consigna al lado de tu trabajo
-
-Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubicar y achicar antes de confirmarlo. Yo lo uso para copiar el ejercicio de un PDF y resolverlo al lado.
-
-<!-- GIF 5: docs/screenshots/paste.gif -->
-<!-- <img src="docs/screenshots/paste.gif" width="700" alt="Pegando un ejercicio desde un PDF"> -->
-
-### Selector de color
-
-Un aro de tono con un cuadrado de saturación/valor, entrada en HSV, RGB o hexadecimal y seis colores rápidos. Hay un color principal y uno secundario (X los alterna), y el cuentagotas escribe en el que esté activo.
-
-<!-- GIF 6: docs/screenshots/color.gif -->
-<!-- <img src="docs/screenshots/color.gif" width="700" alt="Eligiendo un color"> -->
+<img src="docs/screenshots/transform.gif" width="700" alt="Selección con lazo, transformación, pegar una imagen y capas">
 
 ### Y además
 
 - Lienzo infinito con hoja lisa, punteada, cuadriculada o rayada, y zoom del 5% al 3200%
-- Capas que se pueden agregar, borrar, renombrar y ocultar (agregar y borrar se puede deshacer)
 - Tema claro, oscuro o según el sistema
 - Interfaz en inglés y español
 - Formato propio `.tnt` con guardado atómico, y exportación a PNG
-
-<!-- Imagen fija: docs/screenshots/themes.png -->
-<!-- <img src="docs/screenshots/themes.png" width="800" alt="Tema claro y oscuro"> -->
 
 ## Atajos
 
@@ -113,6 +95,11 @@ Cada capa es un mapa disperso de tiles de 256×256 que solo se crean donde dibuj
 
 - Sumar y restar a una selección con Shift y Alt
 - Mover el contorno de una selección sin sus píxeles
+- Varita mágica para seleccionar un objeto con un toque
+- Modo espejo: dibujar con un eje de simetría (horizontal, vertical o ambos)
+- Voltear una selección en horizontal o vertical
+- Lupa en el cuentagotas que muestre el color que vas a tomar
+- Mejorar la goma: hoy a veces hay que pasar más de una vez para borrar una línea
 - Exportar a PDF
 - Render con OpenGL y soporte HiDPI
 
