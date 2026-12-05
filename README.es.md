@@ -39,6 +39,7 @@ Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubi
 ### Y además
 
 - Lienzo infinito con hoja lisa, punteada, cuadriculada o rayada, y zoom del 5% al 3200%
+- Modo espejo: el pincel y la goma repiten tus trazos respecto de un eje vertical y/o horizontal que se puede arrastrar, útil para dibujos simétricos
 - Cuentagotas con lupa que muestra el color exacto antes de tomarlo
 - Tema claro, oscuro o según el sistema
 - Interfaz en inglés y español
@@ -95,7 +96,6 @@ Cada capa es un mapa disperso de tiles de 256×256 que solo se crean donde dibuj
 ## Próximamente
 
 - Mover el contorno de una selección sin sus píxeles
-- Modo espejo: dibujar con un eje de simetría (horizontal, vertical o ambos)
 - Exportar a PDF
 - Render con OpenGL y soporte HiDPI
 - Ejecutables listos para Windows, macOS y Linux en la página de Releases, para la versión 1.0.0

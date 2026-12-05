@@ -56,6 +56,10 @@ public:
     double fillTolerance() const { return m_fillTolerance; }
     void setFillTolerance(double amount);   // 0 = solo el mismo color, 1 = cualquiera
 
+    // Modo espejo: lo que se dibuja con el pincel o la goma se repite simétrico respecto de un eje
+    // vertical (izquierda/derecha) y/o uno horizontal (arriba/abajo). Los ejes se arrastran.
+    void setMirror(bool vertical, bool horizontal);
+
     Background background() const { return m_background; }
     void setBackground(Background bg);
     void setTheme(const Theme& theme);   // color del papel y del fondo punteado/cuadriculado
@@ -105,7 +109,7 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
 
 private:
-    enum class Drag { None, Paint, Line, Pan, Zoom, Float, Select, Shape };
+    enum class Drag { None, Paint, Line, Pan, Zoom, Float, Select, Shape, Axis };
     enum class Grab { None, Move, TopLeft, TopRight, BottomLeft, BottomRight, Rotate };
 
     // Vista: widget = (lienzo - origen) * zoom
@@ -142,6 +146,7 @@ private:
     void eraseSelection(Layer& layer, const QRect& bounds);    // (dentro de un trazo de deshacer abierto)
     void clearFloating();                     // olvida la imagen flotante (sin tocar el documento)
     void setHover(QPointF pos, bool valid);
+    int axisHit(QPointF widgetPos) const;   // 0 = ninguno, 1 = eje vertical, 2 = horizontal
     QRect ringRect() const;
     QRect loupeRect() const;   // lupa del cuentagotas (en coordenadas del widget)
     void drawLoupe(QPainter& p);
@@ -163,6 +168,9 @@ private:
     int m_shapeSize = defaults::shapeSize;
     ShapeKind m_shapeKind = ShapeKind::Line;
     bool m_shapeFilled = false;
+    bool m_mirrorV = false, m_mirrorH = false;
+    double m_axisX = 0.0, m_axisY = 0.0;   // posición de los ejes (coordenadas del lienzo)
+    int m_axisGrab = 0;
     double m_fillTolerance = defaults::fillTolerance;
     QPointF m_shapeStart, m_shapeEndPos;   // forma en curso (coordenadas del lienzo)
 

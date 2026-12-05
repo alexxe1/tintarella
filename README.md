@@ -39,6 +39,7 @@ Ctrl+V pastes an image from the clipboard as a floating object you can place and
 ### And also
 
 - Infinite canvas with plain, dotted, grid or ruled paper, zoom from 5% to 3200%
+- Mirror mode: the brush and eraser repeat your strokes across a vertical and/or horizontal axis you can drag, handy for symmetric drawings
 - An eyedropper with a magnifier that shows the exact color before you pick it
 - Light and dark themes, or follow the system
 - English and Spanish interface
@@ -95,7 +96,6 @@ Each layer is a sparse map of 256×256 tiles, created only where you draw, which
 ## Roadmap
 
 - Move a selection's outline without its pixels
-- Mirror mode: draw with a symmetry axis (horizontal, vertical or both)
 - PDF export
 - OpenGL rendering and HiDPI support
 - Ready-to-run builds for Windows, macOS and Linux on the Releases page, for version 1.0.0

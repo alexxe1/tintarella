@@ -461,6 +461,16 @@ void MainWindow::buildOverlays() {
         });
     }
 
+    // Modo espejo: dos botones que se activan por separado (los dos juntos = simetría en los dos ejes)
+    m_mirrorPanel = makePanel();
+    QToolButton* mirrorV = makeButton(QStringLiteral("mirror-v"), T("Mirror across a vertical axis (drag the axis to move it)"), m_mirrorPanel);
+    QToolButton* mirrorH = makeButton(QStringLiteral("mirror-h"), T("Mirror across a horizontal axis (drag the axis to move it)"), m_mirrorPanel);
+    mirrorV->setCheckable(true);
+    mirrorH->setCheckable(true);
+    auto updateMirror = [this, mirrorV, mirrorH] { m_canvas->setMirror(mirrorV->isChecked(), mirrorH->isChecked()); };
+    connect(mirrorV, &QToolButton::toggled, this, updateMirror);
+    connect(mirrorH, &QToolButton::toggled, this, updateMirror);
+
     // Herramientas
     m_toolsPanel = makePanel();
     addToolButton(m_toolsPanel, QStringLiteral("select"), T("Rectangle select (M)"), Tool::Select);
@@ -565,10 +575,12 @@ void MainWindow::buildOverlays() {
 void MainWindow::layoutOverlays() {
     const QSize s = m_canvas->size();
     for (QWidget* w : {static_cast<QWidget*>(m_colorsPanel), static_cast<QWidget*>(m_toolsPanel),
-                       static_cast<QWidget*>(m_layersButtonPanel), static_cast<QWidget*>(m_floatPanel), m_zoomPanel})
+                       static_cast<QWidget*>(m_layersButtonPanel), static_cast<QWidget*>(m_floatPanel),
+                       static_cast<QWidget*>(m_mirrorPanel), m_zoomPanel})
         w->adjustSize();
 
     m_colorsPanel->move(kMargin, kMargin);
+    m_mirrorPanel->move(kMargin, m_colorsPanel->geometry().bottom() + 8);
     m_toolsPanel->move((s.width() - m_toolsPanel->width()) / 2, kMargin);
     m_layersButtonPanel->move(s.width() - m_layersButtonPanel->width() - kMargin, kMargin);
     m_floatPanel->move((s.width() - m_floatPanel->width()) / 2, m_toolsPanel->geometry().bottom() + 14);

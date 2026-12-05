@@ -50,6 +50,7 @@ QCursor rotateCursor() {
     }();
     return cursor;
 }
+constexpr double kAxisHit = 20.0;               // qué tan cerca (px) hay que tocar para agarrar un eje de espejo
 constexpr int kLoupeSize = 132;                // diámetro de la lupa del cuentagotas
 constexpr int kLoupeCells = 11;                // píxeles que muestra (11×11)
 constexpr double kPatternSpacing = 32.0;       // separación del fondo (px del lienzo)
@@ -159,6 +160,26 @@ void Canvas::setTool(Tool tool) {
 void Canvas::setBrushSize(int px) { m_brushSize = std::clamp(px, 1, 500); update(); }
 void Canvas::setEraserSize(int px) { m_eraserSize = std::clamp(px, 1, 500); update(); }
 void Canvas::setSmoothing(double amount) { m_smoothing = std::clamp(amount, 0.0, 1.0); }
+void Canvas::setMirror(bool vertical, bool horizontal) {
+    // Al encenderse, el eje aparece en el centro de lo que se ve.
+    const QPointF center = toCanvas(QPointF(width() / 2.0, height() / 2.0));
+    if (vertical && !m_mirrorV)
+        m_axisX = std::round(center.x());
+    if (horizontal && !m_mirrorH)
+        m_axisY = std::round(center.y());
+    m_mirrorV = vertical;
+    m_mirrorH = horizontal;
+    update();
+}
+
+int Canvas::axisHit(QPointF w) const {
+    if (m_mirrorV && std::abs(toWidget({m_axisX, 0}).x() - w.x()) < kAxisHit)
+        return 1;
+    if (m_mirrorH && std::abs(toWidget({0, m_axisY}).y() - w.y()) < kAxisHit)
+        return 2;
+    return 0;
+}
+
 void Canvas::setShapeSize(int px) { m_shapeSize = std::clamp(px, 1, 200); }
 void Canvas::setFillTolerance(double amount) { m_fillTolerance = std::clamp(amount, 0.0, 1.0); }
 
@@ -289,6 +310,20 @@ void Canvas::paintEvent(QPaintEvent* event) {
     p.setOpacity(1.0);
     p.setRenderHint(QPainter::Antialiasing);
 
+    // Ejes del modo espejo
+    if (m_mirrorV || m_mirrorH) {
+        QPen axisPen(m_accent, 2, Qt::DashLine);
+        p.setPen(axisPen);
+        if (m_mirrorV) {
+            const double x = std::round(toWidget({m_axisX, 0}).x()) + 0.5;
+            p.drawLine(QPointF(x, 0), QPointF(x, height()));
+        }
+        if (m_mirrorH) {
+            const double y = std::round(toWidget({0, m_axisY}).y()) + 0.5;
+            p.drawLine(QPointF(0, y), QPointF(width(), y));
+        }
+    }
+
     // Imagen flotante: la imagen, un marco punteado y una manija grande en cada esquina
     if (m_floating) {
         const QRectF r = floatWidgetRect();
@@ -394,6 +429,7 @@ void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
     if (dabs.empty())
         return;
 
+    auto paintDabs = [&](const std::vector<Dab>& dabs) {
     QRectF area;
     for (const Dab& dab : dabs)
         area |= QRectF(dab.center.x() - dab.radius, dab.center.y() - dab.radius,
@@ -435,6 +471,26 @@ void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
 
     update(QRectF(toWidget(area.topLeft()), toWidget(area.bottomRight()))
                .toAlignedRect().adjusted(-3, -3, 3, 3));
+    };
+
+    // Con el modo espejo se pinta además una copia reflejada por cada eje (y una más si hay los dos).
+    auto reflected = [&](bool flipX, bool flipY) {
+        std::vector<Dab> copy = dabs;
+        for (Dab& d : copy) {
+            if (flipX)
+                d.center.setX(2 * m_axisX - d.center.x());
+            if (flipY)
+                d.center.setY(2 * m_axisY - d.center.y());
+        }
+        return copy;
+    };
+    paintDabs(dabs);
+    if (m_mirrorV)
+        paintDabs(reflected(true, false));
+    if (m_mirrorH)
+        paintDabs(reflected(false, true));
+    if (m_mirrorV && m_mirrorH)
+        paintDabs(reflected(true, true));
 }
 
 // Modo smooth: la punta del pincel persigue al lápiz con un pequeño retraso
@@ -724,6 +780,9 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
             m_floatStartRect = m_floatRect;
             m_floatStartAngle = m_floatAngle;
         }
+    } else if (button == Qt::LeftButton && (m_axisGrab = axisHit(pos)) != 0
+               && (m_tool == Tool::Brush || m_tool == Tool::Eraser)) {
+        m_drag = Drag::Axis;   // se arrastra el eje de simetría
     } else if (button == Qt::RightButton || m_tool == Tool::Eyedropper) {
         pickColor(pos);
     } else if (button == Qt::LeftButton && (m_tool == Tool::Select || m_tool == Tool::Lasso)) {
@@ -780,6 +839,13 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
         break;
     case Drag::Shape:
         m_shapeEndPos = shapeEnd(toCanvas(pos), QApplication::keyboardModifiers() & Qt::ShiftModifier);
+        update();
+        break;
+    case Drag::Axis:
+        if (m_axisGrab == 1)
+            m_axisX = std::round(toCanvas(pos).x());
+        else
+            m_axisY = std::round(toCanvas(pos).y());
         update();
         break;
     case Drag::Pan:
@@ -969,6 +1035,14 @@ void Canvas::setHover(QPointF pos, bool valid) {
         dirty |= ringRect();
     if (!dirty.isNull())
         update(dirty);
+    if (valid && !m_floating && m_drag == Drag::None && (m_mirrorV || m_mirrorH)
+        && (m_tool == Tool::Brush || m_tool == Tool::Eraser) && !m_spaceHeld) {
+        const int hit = axisHit(pos);
+        if (hit)
+            setCursor(hit == 1 ? Qt::SizeHorCursor : Qt::SizeVerCursor);
+        else
+            updateCursor();
+    }
     if (valid && m_floating && m_drag == Drag::None) {
         switch (floatHit(pos)) {
         case Grab::TopLeft:

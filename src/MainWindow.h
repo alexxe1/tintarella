@@ -111,6 +111,7 @@ private:
 
     QFrame* m_colorsPanel = nullptr;
     QFrame* m_toolsPanel = nullptr;
+    QFrame* m_mirrorPanel = nullptr;   // botones del modo espejo
     QFrame* m_layersButtonPanel = nullptr;
     QFrame* m_layersPanel = nullptr;
     QFrame* m_floatPanel = nullptr;   // ✓ / ✕ mientras hay una imagen flotante
