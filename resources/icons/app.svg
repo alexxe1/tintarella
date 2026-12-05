@@ -1,19 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#b9a7fa"/>
-      <stop offset="1" stop-color="#8466e6"/>
-    </linearGradient>
-  </defs>
-  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
-  <!-- hoja punteada, como el fondo del cuaderno -->
-  <g fill="#ffffff" fill-opacity="0.45">
-    <circle cx="64" cy="64" r="5"/><circle cx="112" cy="64" r="5"/><circle cx="160" cy="64" r="5"/><circle cx="208" cy="64" r="5"/>
-    <circle cx="64" cy="112" r="5"/><circle cx="112" cy="112" r="5"/><circle cx="160" cy="112" r="5"/><circle cx="208" cy="112" r="5"/>
-    <circle cx="64" cy="160" r="5"/><circle cx="112" cy="160" r="5"/><circle cx="160" cy="160" r="5"/><circle cx="208" cy="160" r="5"/>
-    <circle cx="64" cy="208" r="5"/><circle cx="112" cy="208" r="5"/><circle cx="160" cy="208" r="5"/><circle cx="208" cy="208" r="5"/>
-  </g>
-  <!-- trazo de tinta con presión: fino, grueso, fino -->
-  <path d="M52 178 C84 96 120 96 138 140 S186 190 204 84" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="204" cy="84" r="15" fill="#2a2140"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Gota de tinta con una luna adentro ("tintarella di luna") -->
+  <rect x="4" y="4" width="92" height="92" rx="22" fill="#f4f0ff"/>
+  <path d="M50 14 C50 14 24 46 24 62 A26 26 0 0 0 76 62 C76 46 50 14 50 14 Z" fill="#2a2140"/>
+  <path d="M58 46 A16 16 0 1 0 64 72 A13 13 0 1 1 58 46 Z" fill="#f4f0ff"/>
 </svg>
