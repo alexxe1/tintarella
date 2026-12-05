@@ -90,6 +90,7 @@ public:
     void undo();
     void redo();
     void exportPng(const QString& path);
+    bool exportPdf(const QString& path);   // una sola página del tamaño de lo dibujado
 
 signals:
     void toolChanged(Tool tool);
@@ -134,6 +135,7 @@ private:
     QPointF snappedLineEnd(QPointF canvasPos) const;
     QPointF shapeEnd(QPointF canvasPos, bool constrain) const;   // extremo de la forma (Shift = cuadrado/círculo o 15°)
     void paintShape(QPainter& p, QPointF a, QPointF b) const;     // dibuja la forma en coordenadas del lienzo
+    bool layerLocked();   // si la capa actual está bloqueada: avisa y devuelve true
     void commitShape();
     void wandSelect(QPointF widgetPos, Qt::KeyboardModifiers mods);
     QRect searchArea(QPoint click) const;   // zona de la vista donde buscan la cubeta y la varita

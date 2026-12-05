@@ -48,6 +48,7 @@ struct Layer {
     QString name;
     bool visible = true;
     double opacity = 1.0;
+    bool locked = false;   // una capa bloqueada no se puede pintar, borrar ni transformar
     TileMap tiles;
 
     const QImage* tile(TileKey k) const;
@@ -70,6 +71,8 @@ public:
     void removeLayer(int index);               // Deshacer la trae de vuelta, con todo su contenido
     // Une las capas indicadas en la más baja de ellas (solo suma lo visible). Un solo paso de deshacer.
     bool mergeLayers(std::vector<int> indices);
+    int duplicateLayer(int index);             // copia la capa justo arriba de sí misma
+    bool moveLayer(int from, int to);          // cambia el orden (0 = abajo)
     static QRect layerBounds(const Layer& layer);   // área con píxeles no transparentes de una capa
 
     QColor sampleColor(QPoint canvasPos, const QColor& paper) const;
@@ -110,6 +113,8 @@ private:
         int index = 0;
         // Selección: en un paso de solo-selección (`isSelection`) o junto a un cambio de
         // píxeles (`hasSel`) se guarda la selección "de la otra punta", y aplicar el paso la intercambia.
+        bool isMove = false;   // cambio de orden: `moveFrom` y `moveTo` se intercambian al aplicarlo
+        int moveFrom = 0, moveTo = 0;
         int group = 0;   // pasos con el mismo grupo (≠ 0) se deshacen y rehacen juntos
         bool isSelection = false;
         bool hasSel = false;

@@ -131,10 +131,12 @@ class LayerDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
-    void setTheme(const Theme& theme, const QIcon& eyeOn, const QIcon& eyeOff) {
+    void setTheme(const Theme& theme, const QIcon& eyeOn, const QIcon& eyeOff, const QIcon& lockOn, const QIcon& lockOff) {
         m_theme = theme;
         m_eyeOn = eyeOn;
         m_eyeOff = eyeOff;
+        m_lockOn = lockOn;
+        m_lockOff = lockOff;
     }
 
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
@@ -166,6 +168,8 @@ public:
             p->setPen(QPen(m_theme.border, 1.5));
             p->drawRoundedRect(QRectF(tr).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5);
         }
+        const bool locked = index.data(Qt::UserRole + 1).toBool();
+        (locked ? m_lockOn : m_lockOff).paint(p, lockRect(row));
         p->setPen(visible ? m_theme.ink : m_theme.muted);
         p->setFont(opt.font);
         const QRect text = textRect(row);
@@ -178,10 +182,16 @@ public:
                      const QModelIndex& index) override {
         if (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick) {
             const auto* me = static_cast<QMouseEvent*>(event);
-            if (eyeRect(opt.rect.adjusted(0, 2, 0, -2)).contains(me->position().toPoint())) {
+            const QRect row = opt.rect.adjusted(0, 2, 0, -2);
+            if (eyeRect(row).contains(me->position().toPoint())) {
                 if (event->type() == QEvent::MouseButtonRelease)
                     model->setData(index, !index.data(Qt::UserRole).toBool(), Qt::UserRole);
                 return true;   // sobre el ojo no se renombra ni se selecciona
+            }
+            if (lockRect(row).contains(me->position().toPoint())) {   // el candado alterna "bloqueada"
+                if (event->type() == QEvent::MouseButtonRelease)
+                    model->setData(index, !index.data(Qt::UserRole + 1).toBool(), Qt::UserRole + 1);
+                return true;
             }
         }
         return QStyledItemDelegate::editorEvent(event, model, opt, index);
@@ -199,10 +209,13 @@ private:
     static QRect thumbRect(const QRect& row) {
         return QRect(row.left() + 48, row.top() + (row.height() - 40) / 2, 40, 40);
     }
-    static QRect textRect(const QRect& row) { return row.adjusted(98, 4, -8, -4); }
+    static QRect lockRect(const QRect& row) {
+        return QRect(row.right() - 8 - 34, row.top() + (row.height() - 34) / 2, 34, 34);
+    }
+    static QRect textRect(const QRect& row) { return row.adjusted(98, 4, -50, -4); }
 
     Theme m_theme = lightTheme();
-    QIcon m_eyeOn, m_eyeOff;
+    QIcon m_eyeOn, m_eyeOff, m_lockOn, m_lockOff;
 };
 
 void ToolButton::paintEvent(QPaintEvent* event) {
@@ -314,6 +327,8 @@ void MainWindow::buildMenus() {
     file->addSeparator();
     file->addAction(T("Export PNG…"), QKeySequence(QStringLiteral("Ctrl+Shift+E")),
                     this, &MainWindow::exportPng);
+    file->addAction(T("Export PDF…"), QKeySequence(QStringLiteral("Ctrl+Shift+P")),
+                    this, &MainWindow::exportPdf);
     file->addSeparator();
     file->addAction(T("Quit"), QKeySequence::Quit, this, &QWidget::close);
 
@@ -531,16 +546,47 @@ void MainWindow::buildOverlays() {
     removeLayer->setObjectName(QStringLiteral("joinRight"));
     layerButtons->layout()->setSpacing(0);
     static_cast<QHBoxLayout*>(layerButtons->layout())->addSpacing(12);
+    QToolButton* duplicateLayer = makeButton(QStringLiteral("duplicate"), T("Duplicate layer"), layerButtons);
     QToolButton* mergeLayers = makeButton(QStringLiteral("merge-down"),
         T("Merge layers: with the one below, or all the selected ones (Ctrl/Shift + click)"), layerButtons);
     static_cast<QHBoxLayout*>(layerButtons->layout())->addStretch();
     layersLayout->addWidget(layerButtons);
+    auto* orderButtons = new QWidget(m_layersPanel);   // segunda fila: orden y bloqueo
+    orderButtons->setLayout(new QHBoxLayout);
+    orderButtons->layout()->setContentsMargins(0, 0, 0, 0);
+    QToolButton* layerUp = makeButton(QStringLiteral("arrow-up"), T("Move layer up"), orderButtons);
+    QToolButton* layerDown = makeButton(QStringLiteral("arrow-down"), T("Move layer down"), orderButtons);
+    static_cast<QHBoxLayout*>(orderButtons->layout())->addSpacing(12);
+    m_lockButton = makeButton(QStringLiteral("lock"), T("Lock layer (a locked layer can't be painted, erased or transformed)"), orderButtons);
+    m_lockButton->setCheckable(true);
+    static_cast<QHBoxLayout*>(orderButtons->layout())->addStretch();
+    layersLayout->addWidget(orderButtons);
     m_layersPanel->hide();
 
     connect(layersButton, &QToolButton::toggled, m_layersPanel, [this](bool on) {
         m_layersPanel->setVisible(on);
         if (on)
             updateLayerThumbnails();
+    });
+    connect(duplicateLayer, &QToolButton::clicked, this, [this] {
+        m_canvas->commitFloating();
+        m_doc.duplicateLayer(m_doc.current);
+        refreshLayers();
+        m_canvas->update();
+    });
+    auto moveCurrent = [this](int delta) {
+        m_canvas->commitFloating();
+        if (m_doc.moveLayer(m_doc.current, m_doc.current + delta)) {
+            refreshLayers();
+            m_canvas->update();
+        }
+    };
+    connect(layerUp, &QToolButton::clicked, this, [moveCurrent] { moveCurrent(+1); });   // la lista muestra la de arriba primero
+    connect(layerDown, &QToolButton::clicked, this, [moveCurrent] { moveCurrent(-1); });
+    connect(m_lockButton, &QToolButton::clicked, this, [this](bool on) {
+        m_doc.currentLayer().locked = on;
+        m_doc.markChanged();
+        refreshLayers();
     });
     connect(mergeLayers, &QToolButton::clicked, this, [this] {
         m_canvas->commitFloating();
@@ -549,6 +595,11 @@ void MainWindow::buildOverlays() {
             picked.push_back(layerIndexForRow(idx.row()));
         if (picked.size() < 2)   // sin varias elegidas: se une la actual con la de abajo
             picked = {m_doc.current - 1, m_doc.current};
+        for (int i : picked)
+            if (i >= 0 && i < int(m_doc.layers.size()) && m_doc.layers[i]->locked) {
+                showToast(T("This layer is locked."));
+                return;
+            }
         if (m_doc.mergeLayers(picked)) {
             refreshLayers();
             m_canvas->update();
@@ -560,19 +611,27 @@ void MainWindow::buildOverlays() {
     });
     connect(removeLayer, &QToolButton::clicked, this, [this] {
         m_canvas->commitFloating();   // si se estaba transformando una capa, se confirma antes de borrar
+        if (m_doc.currentLayer().locked) {
+            showToast(T("This layer is locked."));
+            return;
+        }
         m_doc.removeLayer(m_doc.current);
         refreshLayers();
         m_canvas->update();
     });
     connect(m_layerList, &QListWidget::currentRowChanged, this, [this](int row) {
-        if (!m_refreshingLayers && row >= 0)
+        if (!m_refreshingLayers && row >= 0) {
             m_doc.current = layerIndexForRow(row);
+            syncLockButton();
+        }
     });
     connect(m_layerList, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (m_refreshingLayers)
             return;
         Layer& layer = *m_doc.layers[layerIndexForRow(m_layerList->row(item))];
         layer.visible = item->data(Qt::UserRole).toBool();
+        layer.locked = item->data(Qt::UserRole + 1).toBool();
+        syncLockButton();
         layer.name = item->text();
         m_doc.markChanged();
         m_canvas->update();
@@ -632,7 +691,7 @@ void MainWindow::layoutOverlays() {
     const int panelWidth = 290;
     const int top = m_layersButtonPanel->geometry().bottom() + 8;
     m_layersPanel->setGeometry(s.width() - panelWidth - kMargin, top, panelWidth,
-                               std::min(360, s.height() - top - kMargin));
+                               std::min(440, s.height() - top - kMargin));
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
@@ -850,7 +909,8 @@ void MainWindow::applyTheme(const Theme& t) {
         if (button)   // los botones del panel de opciones pueden haberse destruido
             button->setIcon(themedIcon(name, t.ink));
     m_layerDelegate->setTheme(t, themedIcon(QStringLiteral("eye"), t.ink),
-                              themedIcon(QStringLiteral("eye-off"), t.muted));
+                              themedIcon(QStringLiteral("eye-off"), t.muted),
+                              themedIcon(QStringLiteral("lock"), t.ink), themedIcon(QStringLiteral("unlock"), t.disabled));
     m_layerList->viewport()->update();
     m_zoomLabel->setStyleSheet(QStringLiteral("color: %1; padding-left: 6px; font-size: 15px;")
                                    .arg(mixColors(t.ink, t.paper, 0.3).name()));
@@ -924,13 +984,23 @@ void MainWindow::refreshLayers() {
         auto* item = new QListWidgetItem(layer.name, m_layerList);
         item->setFlags(item->flags() | Qt::ItemIsEditable);
         item->setData(Qt::UserRole, layer.visible);
+        item->setData(Qt::UserRole + 1, layer.locked);
     }
     m_layerList->setCurrentRow(layerIndexForRow(m_doc.current));
     m_refreshingLayers = false;
+    syncLockButton();
     updateLayerThumbnails();
 }
 
 // Miniatura de cada capa (todas con el mismo encuadre: lo dibujado en el documento).
+// El botón de bloqueo refleja el estado de la capa actual.
+void MainWindow::syncLockButton() {
+    if (!m_lockButton)
+        return;
+    const QSignalBlocker block(m_lockButton);
+    m_lockButton->setChecked(m_doc.currentLayer().locked);
+}
+
 void MainWindow::updateLayerThumbnails() {
     m_thumbRevision = m_doc.revision();
     QRect bounds;   // por tiles: barato, y alcanza para una miniatura
@@ -967,6 +1037,8 @@ void MainWindow::copySelection() {
 }
 
 void MainWindow::cutSelection() {
+    if (!m_canvas->hasSelection())
+        return;
     copySelection();
     m_canvas->deleteSelection();
 }
@@ -976,6 +1048,22 @@ void MainWindow::paste() {
     if (img.isNull())
         return;
     m_canvas->pasteImage(img);   // queda flotando; la capa se crea al confirmar
+}
+
+void MainWindow::exportPdf() {
+    m_canvas->commitFloating();
+    if (m_doc.bounds().isNull()) {
+        QMessageBox::information(this, T("Export"), T("The canvas is empty."));
+        return;
+    }
+    QString path = QFileDialog::getSaveFileName(this, T("Export PDF"),
+                                                T("untitled") + QStringLiteral(".pdf"), QStringLiteral("PDF (*.pdf)"));
+    if (path.isEmpty())
+        return;
+    if (!path.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive))
+        path += QStringLiteral(".pdf");
+    if (!m_canvas->exportPdf(path))
+        QMessageBox::warning(this, T("Export"), T("Could not save") + QStringLiteral(": ") + path);
 }
 
 void MainWindow::exportPng() {

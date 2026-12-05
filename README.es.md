@@ -32,7 +32,7 @@ El selector de color tiene un aro de tono con un cuadrado de saturación/valor, 
 
 Se selecciona con un rectángulo, con el lazo o con la varita mágica (un toque selecciona un objeto dibujado entero). Con Shift se suma a la selección y con Alt se resta. Editar > Voltear (y los botones de voltear que aparecen al transformar) espeja la selección en horizontal o vertical. Con algo seleccionado solo se pinta adentro, y Ctrl+T permite mover, escalar o rotar solo esa parte (para rotar se agarra un poco más afuera de una esquina). Las selecciones entran en el historial de deshacer.
 
-Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubicar y achicar antes de confirmarlo. Yo lo uso para copiar el ejercicio de un PDF y resolverlo al lado. La imagen pegada queda en su propia capa; las capas muestran una miniatura y se pueden agregar, borrar, renombrar, ocultar y unir (con la de abajo, o todas las elegidas).
+Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubicar y achicar antes de confirmarlo. Yo lo uso para copiar el ejercicio de un PDF y resolverlo al lado. La imagen pegada queda en su propia capa; las capas muestran una miniatura y se pueden agregar, borrar, renombrar, ocultar, duplicar, reordenar, bloquear y unir (con la de abajo, o todas las elegidas). Ctrl+C sin selección copia la capa entera.
 
 <img src="docs/screenshots/transform.gif" width="700" alt="Selección con lazo, transformación, pegar una imagen y capas">
 
@@ -43,7 +43,7 @@ Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubi
 - Cuentagotas con lupa que muestra el color exacto antes de tomarlo
 - Tema claro, oscuro o según el sistema
 - Interfaz en inglés y español
-- Formato propio `.tnt` con guardado atómico, y exportación a PNG
+- Formato propio `.tnt` con guardado atómico, y exportación a PNG y PDF
 
 ## Atajos
 
@@ -61,7 +61,7 @@ Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubi
 | Ctrl+V | Pegar imagen |
 | Ctrl+Z, Ctrl+Shift+Z | Deshacer, rehacer |
 
-Ctrl+A selecciona todo lo de la capa, Ctrl+D deselecciona, Enter y Esc confirman o cancelan una imagen flotante, y Ctrl+Shift+E exporta un PNG. El botón derecho del mouse toma un color.
+Ctrl+A selecciona todo lo de la capa, Ctrl+D deselecciona, Enter y Esc confirman o cancelan una imagen flotante, y Ctrl+Shift+E exporta un PNG y Ctrl+Shift+P un PDF. El botón derecho del mouse toma un color.
 
 ## Compilar
 
@@ -96,7 +96,6 @@ Cada capa es un mapa disperso de tiles de 256×256 que solo se crean donde dibuj
 ## Próximamente
 
 - Mover el contorno de una selección sin sus píxeles
-- Exportar a PDF
 - Render con OpenGL y soporte HiDPI
 - Ejecutables listos para Windows, macOS y Linux en la página de Releases, para la versión 1.0.0
 

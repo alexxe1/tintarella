@@ -32,7 +32,7 @@ The color picker has a hue ring with a saturation/value square, HSV, RGB and hex
 
 Select with a rectangle, a lasso or the magic wand (one tap selects a whole drawn object). Hold Shift to add to the selection and Alt to subtract from it. Edit > Flip (and the flip buttons that appear while transforming) mirrors the selection horizontally or vertically. While something is selected, painting only happens inside it, and Ctrl+T lets you move, scale or rotate just that part (grab just outside a corner to rotate). Selections are part of the undo history.
 
-Ctrl+V pastes an image from the clipboard as a floating object you can place and resize before committing it. I use it to copy an exercise from a PDF and solve it right beside it. Pasted images land on their own layer; layers show a thumbnail and can be added, deleted, renamed, hidden and merged (with the one below, or all the selected ones).
+Ctrl+V pastes an image from the clipboard as a floating object you can place and resize before committing it. I use it to copy an exercise from a PDF and solve it right beside it. Pasted images land on their own layer; layers show a thumbnail and can be added, deleted, renamed, hidden, duplicated, reordered, locked and merged (with the one below, or all the selected ones). Ctrl+C without a selection copies the whole layer.
 
 <img src="docs/screenshots/transform.gif" width="700" alt="Lasso selection, transform, pasting an image and layers">
 
@@ -43,7 +43,7 @@ Ctrl+V pastes an image from the clipboard as a floating object you can place and
 - An eyedropper with a magnifier that shows the exact color before you pick it
 - Light and dark themes, or follow the system
 - English and Spanish interface
-- Its own `.tnt` format, saved atomically, plus PNG export
+- Its own `.tnt` format, saved atomically, plus PNG and PDF export
 
 ## Shortcuts
 
@@ -61,7 +61,7 @@ Ctrl+V pastes an image from the clipboard as a floating object you can place and
 | Ctrl+V | Paste image |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 
-Ctrl+A selects everything on the layer, Ctrl+D deselects, Enter and Esc confirm or cancel a floating image, and Ctrl+Shift+E exports a PNG. The right mouse button picks a color.
+Ctrl+A selects everything on the layer, Ctrl+D deselects, Enter and Esc confirm or cancel a floating image, and Ctrl+Shift+E exports a PNG and Ctrl+Shift+P a PDF. The right mouse button picks a color.
 
 ## Building
 
@@ -96,7 +96,6 @@ Each layer is a sparse map of 256×256 tiles, created only where you draw, which
 ## Roadmap
 
 - Move a selection's outline without its pixels
-- PDF export
 - OpenGL rendering and HiDPI support
 - Ready-to-run builds for Windows, macOS and Linux on the Releases page, for version 1.0.0
 

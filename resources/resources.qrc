@@ -27,6 +27,11 @@
   <file alias="flip-h.svg">icons/flip-h.svg</file>
   <file alias="flip-v.svg">icons/flip-v.svg</file>
   <file alias="merge-down.svg">icons/merge-down.svg</file>
+  <file alias="duplicate.svg">icons/duplicate.svg</file>
+  <file alias="lock.svg">icons/lock.svg</file>
+  <file alias="unlock.svg">icons/unlock.svg</file>
+  <file alias="arrow-up.svg">icons/arrow-up.svg</file>
+  <file alias="arrow-down.svg">icons/arrow-down.svg</file>
   <file alias="app.svg">icons/app.svg</file>
 </qresource>
 <qresource prefix="/i18n">

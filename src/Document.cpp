@@ -16,7 +16,7 @@ namespace {
 
 constexpr std::size_t kMaxUndo = 200;
 constexpr quint32 kMagic = 0x544E5441;   // "TNTA"
-constexpr quint32 kFormatVersion = 1;
+constexpr quint32 kFormatVersion = 2;   // v2 agrega "bloqueada" a cada capa
 
 // Rectángulo (en coordenadas del tile) que contiene píxeles no transparentes.
 QRect opaqueBounds(const QImage& img) {
@@ -104,6 +104,41 @@ void Document::removeLayer(int index) {
     if (current >= index && current > 0)
         --current;
     markChanged();
+}
+
+int Document::duplicateLayer(int index) {
+    if (index < 0 || index >= static_cast<int>(layers.size()))
+        return -1;
+    auto copy = std::make_shared<Layer>(*layers[index]);   // los tiles se copian (QImage se separa al modificarse)
+    copy->name = T("%1 copy").arg(layers[index]->name);
+    copy->locked = false;
+    UndoStep step;
+    step.held = copy;
+    step.index = index + 1;
+    m_undo.push_back(std::move(step));
+    m_redo.clear();
+    layers.insert(layers.begin() + index + 1, std::move(copy));
+    current = index + 1;
+    markChanged();
+    return current;
+}
+
+bool Document::moveLayer(int from, int to) {
+    const int n = static_cast<int>(layers.size());
+    if (from < 0 || from >= n || to < 0 || to >= n || from == to)
+        return false;
+    auto layer = layers[from];
+    layers.erase(layers.begin() + from);
+    layers.insert(layers.begin() + to, std::move(layer));
+    current = to;
+    UndoStep step;
+    step.isMove = true;
+    step.moveFrom = from;
+    step.moveTo = to;
+    m_undo.push_back(std::move(step));
+    m_redo.clear();
+    markChanged();
+    return true;
 }
 
 bool Document::mergeLayers(std::vector<int> indices) {
@@ -265,6 +300,14 @@ bool Document::applyStep(UndoStep& step) {
         std::swap(selection, step.sel);
         return true;
     }
+    if (step.isMove) {
+        auto layer = layers[step.moveTo];
+        layers.erase(layers.begin() + step.moveTo);
+        layers.insert(layers.begin() + step.moveFrom, std::move(layer));
+        current = step.moveFrom;
+        std::swap(step.moveFrom, step.moveTo);
+        return true;
+    }
     if (!step.held) {
         const bool ok = swapStep(step);
         if (ok && step.hasSel)
@@ -387,7 +430,7 @@ bool Document::save(const QString& path, QString* error) const {
             img.save(&buffer, "PNG");
             encoded.emplace_back(key, std::move(png));
         }
-        out << layer->name << layer->visible << layer->opacity << qint32(encoded.size());
+        out << layer->name << layer->visible << layer->opacity << layer->locked << qint32(encoded.size());
         for (const auto& [key, png] : encoded)
             out << qint32(key.x) << qint32(key.y) << png;
     }
@@ -427,7 +470,10 @@ bool Document::load(const QString& path, QString* error) {
     for (qint32 i = 0; i < layerCount; ++i) {
         auto layer = std::make_shared<Layer>();
         qint32 tileCount = 0;
-        in >> layer->name >> layer->visible >> layer->opacity >> tileCount;
+        in >> layer->name >> layer->visible >> layer->opacity;
+        if (version >= 2)
+            in >> layer->locked;
+        in >> tileCount;
         if (in.status() != QDataStream::Ok || tileCount < 0)
             return fail(T("The file is damaged."));
         for (qint32 t = 0; t < tileCount; ++t) {

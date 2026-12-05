@@ -6,7 +6,9 @@
 #include <QBitmap>
 #include <QRegion>
 #include <QKeyEvent>
+#include <QPageSize>
 #include <QPainter>
+#include <QPdfWriter>
 #include <QPolygonF>
 #include <QPaintEvent>
 #include <QTabletEvent>
@@ -656,6 +658,13 @@ void Canvas::paintShape(QPainter& p, QPointF a, QPointF b) const {
     }
 }
 
+bool Canvas::layerLocked() {
+    if (!m_doc->currentLayer().locked)
+        return false;
+    emit message(T("This layer is locked."));
+    return true;
+}
+
 void Canvas::commitShape() {
     if (QLineF(m_shapeStart, m_shapeEndPos).length() * m_zoom < 2.0)
         return;   // un toque sin arrastrar no dibuja nada
@@ -879,6 +888,9 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
         m_doc->selection = m_selBase;
     } else if (button == Qt::LeftButton && m_tool == Tool::Wand) {
         wandSelect(pos, mods);
+    } else if (button == Qt::LeftButton && (m_tool == Tool::Brush || m_tool == Tool::Eraser || m_tool == Tool::Fill
+                                            || m_tool == Tool::Shapes) && layerLocked()) {
+        // capa bloqueada: no se dibuja
     } else if (button == Qt::LeftButton && m_tool == Tool::Fill) {
         floodFill(pos);
     } else if (button == Qt::LeftButton && m_tool == Tool::Shapes) {
@@ -1439,9 +1451,19 @@ void Canvas::eraseSelection(Layer& layer, const QRect& bounds) {
 }
 
 QImage Canvas::copySelection() {
-    if (m_doc->selection.isEmpty())
-        return {};
     const Layer& layer = m_doc->currentLayer();
+    if (m_doc->selection.isEmpty()) {
+        // Sin selección se copia toda la capa (para pegarla en otra parte o en otro documento).
+        const QRect all = Document::layerBounds(layer);
+        if (all.isNull())
+            return {};
+        QImage img(all.size(), QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        for (const auto& [key, tile] : layer.tiles)
+            p.drawImage(tileRect(key).topLeft() - all.topLeft(), tile);
+        return img;
+    }
     const QRect bounds = selectionContentBounds(layer);
     return bounds.isNull() ? QImage() : liftSelection(layer, bounds);
 }
@@ -1483,7 +1505,7 @@ void Canvas::flipSelection(bool horizontal) {
 }
 
 void Canvas::deleteSelection() {
-    if (m_doc->selection.isEmpty() || m_floating || m_drag != Drag::None)
+    if (m_doc->selection.isEmpty() || m_floating || m_drag != Drag::None || layerLocked())
         return;
     Layer& layer = m_doc->currentLayer();
     const QRect bounds = selectionContentBounds(layer);
@@ -1500,7 +1522,7 @@ void Canvas::deleteSelection() {
 // Mientras flota, ese contenido ya no está en la capa y el trazo de deshacer sigue
 // abierto: al confirmar se vuelve a pintar en la misma capa y todo cuenta como UN paso.
 void Canvas::transformLayer() {
-    if (m_floating || m_drag != Drag::None)
+    if (m_floating || m_drag != Drag::None || layerLocked())
         return;
     const std::shared_ptr<Layer> layer = m_doc->layers[m_doc->current];
     const bool partial = !m_doc->selection.isEmpty();
@@ -1622,4 +1644,26 @@ void Canvas::exportPng(const QString& path) {
     if (bounds.isNull())
         return;
     m_doc->render(bounds.adjusted(-20, -20, 20, 20), m_paper).save(path, "PNG");
+}
+
+// PDF de una sola página, del tamaño de lo dibujado (más un margen), con el fondo liso del tema.
+// Cada píxel del lienzo es 1/96 de pulgada: 100% de zoom se ve del mismo tamaño que en pantalla.
+bool Canvas::exportPdf(const QString& path) {
+    const QRect bounds = m_doc->bounds();
+    if (bounds.isNull())
+        return false;
+    const QRect area = bounds.adjusted(-20, -20, 20, 20);
+    const QImage img = m_doc->render(area, m_paper);
+
+    QPdfWriter pdf(path);
+    pdf.setResolution(96);
+    pdf.setPageSize(QPageSize(QSizeF(area.width(), area.height()) * 25.4 / 96.0, QPageSize::Millimeter));
+    pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
+    pdf.setTitle(QStringLiteral("Tintarella"));
+    pdf.setCreator(QStringLiteral("Tintarella"));
+    QPainter p(&pdf);
+    if (!p.isActive())
+        return false;
+    p.drawImage(QRect(0, 0, pdf.width(), pdf.height()), img);
+    return p.end();
 }
