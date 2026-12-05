@@ -533,34 +533,37 @@ void MainWindow::buildOverlays() {
     m_layerDelegate = new LayerDelegate(m_layerList);
     m_layerList->setItemDelegate(m_layerDelegate);
     m_layerList->setSelectionMode(QAbstractItemView::ExtendedSelection);   // Ctrl/Shift + clic para elegir varias
+    // Arrastrar una fila la cambia de lugar (arriba en la lista = arriba en el dibujo).
+    m_layerList->setDragDropMode(QAbstractItemView::InternalMove);
+    m_layerList->setDefaultDropAction(Qt::MoveAction);
+    m_layerList->setDragEnabled(true);
     m_layerList->setMouseTracking(true);   // para resaltar la fila bajo el puntero
     m_layerList->setToolTip(T("Double-click to rename · eye = show or hide"));
     layersLayout->addWidget(title);
     layersLayout->addWidget(m_layerList);
+    // Una sola fila abajo: + − a la izquierda (pegados) y duplicar / unir a la derecha.
     auto* layerButtons = new QWidget(m_layersPanel);
-    layerButtons->setLayout(new QHBoxLayout);
-    layerButtons->layout()->setContentsMargins(0, 0, 0, 0);
-    QToolButton* addLayer = makeButton(QStringLiteral("plus"), T("New layer"), layerButtons);
-    QToolButton* removeLayer = makeButton(QStringLiteral("minus"), T("Delete layer"), layerButtons);
+    auto* buttonsRow = new QHBoxLayout(layerButtons);
+    buttonsRow->setContentsMargins(0, 0, 0, 0);
+    auto* leftGroup = new QWidget(layerButtons);
+    auto* leftLayout = new QHBoxLayout(leftGroup);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->setSpacing(0);
+    QToolButton* addLayer = makeButton(QStringLiteral("plus"), T("New layer"), leftGroup);
+    QToolButton* removeLayer = makeButton(QStringLiteral("minus"), T("Delete layer"), leftGroup);
     addLayer->setObjectName(QStringLiteral("joinLeft"));    // dos botones pegados, como uno solo
     removeLayer->setObjectName(QStringLiteral("joinRight"));
-    layerButtons->layout()->setSpacing(0);
-    static_cast<QHBoxLayout*>(layerButtons->layout())->addSpacing(12);
-    QToolButton* duplicateLayer = makeButton(QStringLiteral("duplicate"), T("Duplicate layer"), layerButtons);
+    auto* rightGroup = new QWidget(layerButtons);
+    auto* rightLayout = new QHBoxLayout(rightGroup);
+    rightLayout->setContentsMargins(0, 0, 0, 0);
+    rightLayout->setSpacing(8);
+    QToolButton* duplicateLayer = makeButton(QStringLiteral("duplicate"), T("Duplicate layer"), rightGroup);
     QToolButton* mergeLayers = makeButton(QStringLiteral("merge-down"),
-        T("Merge layers: with the one below, or all the selected ones (Ctrl/Shift + click)"), layerButtons);
-    static_cast<QHBoxLayout*>(layerButtons->layout())->addStretch();
+        T("Merge layers: with the one below, or all the selected ones (Ctrl/Shift + click)"), rightGroup);
+    buttonsRow->addWidget(leftGroup);
+    buttonsRow->addStretch();
+    buttonsRow->addWidget(rightGroup);
     layersLayout->addWidget(layerButtons);
-    auto* orderButtons = new QWidget(m_layersPanel);   // segunda fila: orden y bloqueo
-    orderButtons->setLayout(new QHBoxLayout);
-    orderButtons->layout()->setContentsMargins(0, 0, 0, 0);
-    QToolButton* layerUp = makeButton(QStringLiteral("arrow-up"), T("Move layer up"), orderButtons);
-    QToolButton* layerDown = makeButton(QStringLiteral("arrow-down"), T("Move layer down"), orderButtons);
-    static_cast<QHBoxLayout*>(orderButtons->layout())->addSpacing(12);
-    m_lockButton = makeButton(QStringLiteral("lock"), T("Lock layer (a locked layer can't be painted, erased or transformed)"), orderButtons);
-    m_lockButton->setCheckable(true);
-    static_cast<QHBoxLayout*>(orderButtons->layout())->addStretch();
-    layersLayout->addWidget(orderButtons);
     m_layersPanel->hide();
 
     connect(layersButton, &QToolButton::toggled, m_layersPanel, [this](bool on) {
@@ -568,25 +571,24 @@ void MainWindow::buildOverlays() {
         if (on)
             updateLayerThumbnails();
     });
+    connect(m_layerList->model(), &QAbstractItemModel::rowsMoved, this,
+            [this](const QModelIndex&, int start, int, const QModelIndex&, int destRow) {
+        if (m_refreshingLayers)
+            return;
+        // destRow cuenta las filas antes de sacar la arrastrada: si baja, queda una menos.
+        const int finalRow = destRow > start ? destRow - 1 : destRow;
+        m_canvas->commitFloating();
+        m_doc.moveLayer(layerIndexForRow(start), layerIndexForRow(finalRow));
+        QTimer::singleShot(0, this, [this] {   // se rearma la lista cuando termina el arrastre
+            refreshLayers();
+            m_canvas->update();
+        });
+    });
     connect(duplicateLayer, &QToolButton::clicked, this, [this] {
         m_canvas->commitFloating();
         m_doc.duplicateLayer(m_doc.current);
         refreshLayers();
         m_canvas->update();
-    });
-    auto moveCurrent = [this](int delta) {
-        m_canvas->commitFloating();
-        if (m_doc.moveLayer(m_doc.current, m_doc.current + delta)) {
-            refreshLayers();
-            m_canvas->update();
-        }
-    };
-    connect(layerUp, &QToolButton::clicked, this, [moveCurrent] { moveCurrent(+1); });   // la lista muestra la de arriba primero
-    connect(layerDown, &QToolButton::clicked, this, [moveCurrent] { moveCurrent(-1); });
-    connect(m_lockButton, &QToolButton::clicked, this, [this](bool on) {
-        m_doc.currentLayer().locked = on;
-        m_doc.markChanged();
-        refreshLayers();
     });
     connect(mergeLayers, &QToolButton::clicked, this, [this] {
         m_canvas->commitFloating();
@@ -622,8 +624,7 @@ void MainWindow::buildOverlays() {
     connect(m_layerList, &QListWidget::currentRowChanged, this, [this](int row) {
         if (!m_refreshingLayers && row >= 0) {
             m_doc.current = layerIndexForRow(row);
-            syncLockButton();
-        }
+            }
     });
     connect(m_layerList, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (m_refreshingLayers)
@@ -631,7 +632,6 @@ void MainWindow::buildOverlays() {
         Layer& layer = *m_doc.layers[layerIndexForRow(m_layerList->row(item))];
         layer.visible = item->data(Qt::UserRole).toBool();
         layer.locked = item->data(Qt::UserRole + 1).toBool();
-        syncLockButton();
         layer.name = item->text();
         m_doc.markChanged();
         m_canvas->update();
@@ -988,19 +988,10 @@ void MainWindow::refreshLayers() {
     }
     m_layerList->setCurrentRow(layerIndexForRow(m_doc.current));
     m_refreshingLayers = false;
-    syncLockButton();
     updateLayerThumbnails();
 }
 
 // Miniatura de cada capa (todas con el mismo encuadre: lo dibujado en el documento).
-// El botón de bloqueo refleja el estado de la capa actual.
-void MainWindow::syncLockButton() {
-    if (!m_lockButton)
-        return;
-    const QSignalBlocker block(m_lockButton);
-    m_lockButton->setChecked(m_doc.currentLayer().locked);
-}
-
 void MainWindow::updateLayerThumbnails() {
     m_thumbRevision = m_doc.revision();
     QRect bounds;   // por tiles: barato, y alcanza para una miniatura

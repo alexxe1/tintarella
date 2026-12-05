@@ -89,7 +89,6 @@ private:
     void refreshSwatches();
     void refreshLayers();
     void updateLayerThumbnails();
-    void syncLockButton();
     int layerIndexForRow(int row) const;
     void paste();
     void copySelection();
@@ -135,7 +134,6 @@ private:
 
     std::map<Tool, QToolButton*> m_toolButtons;
     QListWidget* m_layerList = nullptr;
-    QToolButton* m_lockButton = nullptr;
     bool m_refreshingLayers = false;
     unsigned long long m_thumbRevision = ~0ull;   // revisión con la que se dibujaron las miniaturas
 };
