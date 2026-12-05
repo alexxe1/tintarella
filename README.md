@@ -22,7 +22,7 @@ Pressure changes the stroke width. Smoothing is on by default. It filters out ha
 
 ### Shapes, fill bucket and colors
 
-Shapes covers lines, rectangles, ellipses and arrows, outlined or filled; Shift gives squares, circles and 15° angles. The bucket fills closed areas with an adjustable tolerance. If the area has a gap it tells you instead of flooding the page, and the fill goes under your lines so their edges stay smooth.
+Shapes covers lines, rectangles, ellipses and arrows, outlined or filled; Shift gives squares, circles and 15° angles. A new shape keeps its handles until you confirm it, so you can resize or move it first. The bucket fills closed areas with an adjustable tolerance. If the area has a gap it tells you instead of flooding the page, and the fill goes under your lines so their edges stay smooth.
 
 The color picker has a hue ring with a saturation/value square, HSV, RGB and hex input, and six quick colors. You keep a primary and a secondary color (X swaps them) and the eyedropper writes into whichever is active.
 

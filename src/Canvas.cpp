@@ -28,6 +28,7 @@ constexpr double kMaxLagPx = 16.0;             // how far (screen px) the brush 
 constexpr double kCatchUpMs = 90.0;            // with the pen still, the brush catches up in about this time
 constexpr double kHandleHit = 30.0;            // radius (screen px) to grab a corner
 constexpr double kHandleSize = 22.0;
+constexpr int kShapeBody = 100;               // "handle" index meaning: move the whole shape
 constexpr double kRotateRing = 56.0;           // width of the rotation zone, just outside each corner
 
 // Rotation cursor: a curved arrow (white outside, dark inside, so it shows on any background).
@@ -152,6 +153,8 @@ Canvas::Canvas(Document* doc, QWidget* parent)
 // ---------------------------------------------------------------- tools
 
 void Canvas::setTool(Tool tool) {
+    if (tool != Tool::Shapes)
+        commitFloating();   // a pending shape is confirmed when the tool changes
     if (tool == Tool::Eyedropper && m_tool != Tool::Eyedropper)
         m_prevTool = m_tool;
     m_tool = tool;
@@ -376,12 +379,27 @@ void Canvas::paintEvent(QPaintEvent* event) {
     }
 
     // Shape preview
-    if (m_drag == Drag::Shape) {
+    if (m_drag == Drag::Shape || m_drag == Drag::ShapeEdit || m_shapePending) {
         p.save();
         p.scale(m_zoom, m_zoom);
         p.translate(-m_origin.x(), -m_origin.y());
         paintShape(p, m_shapeStart, m_shapeEndPos);
         p.restore();
+    }
+    // A pending shape can still be adjusted: a big handle on each corner / end.
+    if (m_shapePending && m_drag != Drag::Shape) {
+        p.setRenderHint(QPainter::Antialiasing);
+        if (m_shapeKind == ShapeKind::Rectangle || m_shapeKind == ShapeKind::Ellipse) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(m_accent, 2, Qt::DashLine));
+            p.drawRect(QRectF(toWidget(m_shapeStart), toWidget(m_shapeEndPos)).normalized());
+        }
+        p.setPen(QPen(m_accent, 2.5));
+        p.setBrush(m_handleFill);
+        for (const QPointF& hp : shapeHandles()) {
+            const QPointF w = toWidget(hp);
+            p.drawRoundedRect(QRectF(w.x() - kHandleSize / 2, w.y() - kHandleSize / 2, kHandleSize, kHandleSize), 6, 6);
+        }
     }
 
     if (m_tool == Tool::Eyedropper && m_hoverValid && !m_floating && m_drag == Drag::None && !m_spaceHeld)
@@ -664,8 +682,14 @@ bool Canvas::layerLocked() {
 }
 
 void Canvas::commitShape() {
-    if (QLineF(m_shapeStart, m_shapeEndPos).length() * m_zoom < 2.0)
+    const bool wasPending = m_shapePending;
+    m_shapePending = false;
+    if (wasPending)
+        emit floatingChanged(false);
+    if (QLineF(m_shapeStart, m_shapeEndPos).length() * m_zoom < 2.0) {
+        update();
         return;   // a tap without dragging draws nothing
+    }
     const double margin = m_shapeSize + std::max(14.0, 4.0 * m_shapeSize) + 2.0;
     const QRect area = QRectF(m_shapeStart, m_shapeEndPos).normalized()
                            .adjusted(-margin, -margin, margin, margin).toAlignedRect();
@@ -677,6 +701,40 @@ void Canvas::commitShape() {
         paintShape(p, m_shapeStart, m_shapeEndPos);
     }
     compositeOntoLayer(img, area.topLeft(), QPainter::CompositionMode_SourceOver);
+    update();
+}
+
+void Canvas::cancelShape() {
+    if (!m_shapePending)
+        return;
+    m_shapePending = false;
+    emit floatingChanged(false);
+    update();
+}
+
+// Rectangle / ellipse: the four corners (clockwise from top left). Line / arrow: both ends.
+std::vector<QPointF> Canvas::shapeHandles() const {
+    if (m_shapeKind == ShapeKind::Line || m_shapeKind == ShapeKind::Arrow)
+        return {m_shapeStart, m_shapeEndPos};
+    const QRectF r = QRectF(m_shapeStart, m_shapeEndPos).normalized();
+    return {r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()};
+}
+
+// Handles first (generous radius for the pen), then the body of the shape.
+int Canvas::shapeHit(QPointF widgetPos) const {
+    const std::vector<QPointF> hs = shapeHandles();
+    for (int i = 0; i < int(hs.size()); ++i)
+        if (QLineF(toWidget(hs[i]), widgetPos).length() <= kHandleHit)
+            return i;
+    const QPointF a = toWidget(m_shapeStart), b = toWidget(m_shapeEndPos);
+    if (hs.size() == 2) {
+        // distance from the point to the segment
+        const QPointF v = b - a, w = widgetPos - a;
+        const double len2 = v.x() * v.x() + v.y() * v.y();
+        const double t = len2 > 0 ? std::clamp((w.x() * v.x() + w.y() * v.y()) / len2, 0.0, 1.0) : 0.0;
+        return QLineF(a + v * t, widgetPos).length() <= kHandleHit ? kShapeBody : -1;
+    }
+    return QRectF(a, b).normalized().adjusted(-12, -12, 12, 12).contains(widgetPos) ? kShapeBody : -1;
 }
 
 // ---------------------------------------------------------------- fill
@@ -851,6 +909,10 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
     m_pressPos = pos;
     const bool ctrl = mods & Qt::ControlModifier;
 
+    // Tapping away from a pending shape confirms it (and a new one can start right there).
+    if (m_shapePending && button == Qt::LeftButton && !m_spaceHeld && shapeHit(pos) < 0)
+        commitShape();
+
     if (m_spaceHeld && ctrl) {
         m_drag = Drag::Zoom;
         m_dragAnchor = toCanvas(pos);
@@ -868,6 +930,18 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
             m_floatPress = toCanvas(pos);
             m_floatStartRect = m_floatRect;
             m_floatStartAngle = m_floatAngle;
+        }
+    } else if (m_shapePending && button == Qt::LeftButton && shapeHit(pos) >= 0) {
+        // grab a handle of the pending shape (or the shape itself, to move it)
+        m_drag = Drag::ShapeEdit;
+        m_shapeHandle = shapeHit(pos);
+        m_shapeGrabStart = m_shapeStart;
+        m_shapeGrabEnd = m_shapeEndPos;
+        m_shapeGrabPress = toCanvas(pos);
+        if (m_shapeHandle != kShapeBody) {
+            // the opposite corner (or the other end) stays fixed
+            const std::vector<QPointF> hs = shapeHandles();
+            m_shapeStart = hs[(m_shapeHandle + hs.size() / 2) % hs.size()];
         }
     } else if (button == Qt::LeftButton && (m_axisGrab = axisHit(pos)) != 0
                && (m_tool == Tool::Brush || m_tool == Tool::Eraser)) {
@@ -933,6 +1007,16 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
         break;
     case Drag::Shape:
         m_shapeEndPos = shapeEnd(toCanvas(pos), QApplication::keyboardModifiers() & Qt::ShiftModifier);
+        update();
+        break;
+    case Drag::ShapeEdit:
+        if (m_shapeHandle == kShapeBody) {
+            const QPointF d = toCanvas(pos) - m_shapeGrabPress;
+            m_shapeStart = m_shapeGrabStart + d;
+            m_shapeEndPos = m_shapeGrabEnd + d;
+        } else {
+            m_shapeEndPos = shapeEnd(toCanvas(pos), QApplication::keyboardModifiers() & Qt::ShiftModifier);
+        }
         update();
         break;
     case Drag::Axis:
@@ -1023,8 +1107,12 @@ void Canvas::pointerUp() {
         stampSegment(m_lineStart, m_linePressure, m_lineEnd, m_linePressure);
         m_doc->endStroke();
     }
-    if (m_drag == Drag::Shape)
-        commitShape();
+    if (m_drag == Drag::Shape) {
+        if (QLineF(m_shapeStart, m_shapeEndPos).length() * m_zoom >= 2.0) {
+            m_shapePending = true;   // stays editable until confirmed
+            emit floatingChanged(true);
+        }
+    }
     if (m_drag == Drag::Select) {
         const QRectF r = m_doc->selection.boundingRect();
         if (r.width() * m_zoom < 4 || r.height() * m_zoom < 4)
@@ -1272,12 +1360,12 @@ void Canvas::keyPressEvent(QKeyEvent* event) {
             return;
         }
     }
-    if (m_floating && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+    if ((m_floating || m_shapePending) && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
         commitFloating();
         event->accept();
         return;
     }
-    if (m_floating && event->key() == Qt::Key_Escape) {
+    if ((m_floating || m_shapePending) && event->key() == Qt::Key_Escape) {
         cancelFloating();
         event->accept();
         return;
@@ -1363,6 +1451,7 @@ void Canvas::clearFloating() {
 }
 
 void Canvas::cancelFloating() {
+    cancelShape();
     if (!m_floating)
         return;
     if (m_floatTarget)
@@ -1551,6 +1640,8 @@ void Canvas::transformLayer() {
 // Turns the floating image into pixels: on a new layer if it came from the clipboard, or
 // back onto its layer if it was being transformed.
 void Canvas::commitFloating() {
+    if (m_shapePending)
+        commitShape();
     if (!m_floating)
         return;
     QRect target;
@@ -1614,6 +1705,10 @@ void Canvas::commitFloating() {
 }
 
 void Canvas::undo() {
+    if (m_shapePending) {   // undoing a shape that is not confirmed yet just drops it
+        cancelShape();
+        return;
+    }
     if (m_drag == Drag::None && !m_floating && m_doc->undo()) {
         emit layersChanged();   // in case adding/removing a layer was undone
         update();

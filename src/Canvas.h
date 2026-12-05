@@ -5,6 +5,7 @@
 
 #include <QColor>
 #include <QPainter>
+#include <vector>
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QElapsedTimer>
@@ -113,7 +114,7 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
 
 private:
-    enum class Drag { None, Paint, Line, Pan, Zoom, Float, Select, Shape, Axis };
+    enum class Drag { None, Paint, Line, Pan, Zoom, Float, Select, Shape, ShapeEdit, Axis };
     enum class Grab { None, Move, TopLeft, TopRight, BottomLeft, BottomRight, Rotate };
 
     // View: widget = (canvas - origin) * zoom
@@ -135,7 +136,10 @@ private:
     QPointF shapeEnd(QPointF canvasPos, bool constrain) const;   // end of the shape (Shift = square/circle or 15 degrees)
     void paintShape(QPainter& p, QPointF a, QPointF b) const;     // draws the shape in canvas coordinates
     bool layerLocked();   // if the current layer is locked: warns and returns true
-    void commitShape();
+    void commitShape();                                   // paints the pending shape onto the layer
+    void cancelShape();                                   // drops the pending shape
+    std::vector<QPointF> shapeHandles() const;            // handle positions (canvas coordinates)
+    int shapeHit(QPointF widgetPos) const;                // handle index, kShapeBody (move) or -1
     void wandSelect(QPointF widgetPos, Qt::KeyboardModifiers mods);
     QRect searchArea(QPoint click) const;   // area of the view where the bucket and the wand look
     QPainterPath combinedSelection(const QPainterPath& shape) const;   // according to m_selMode
@@ -182,6 +186,9 @@ private:
     int m_axisGrab = 0;
     double m_fillTolerance = defaults::fillTolerance;
     QPointF m_shapeStart, m_shapeEndPos;   // shape in progress (canvas coordinates)
+    bool m_shapePending = false;           // drawn but not confirmed yet: it still has handles
+    int m_shapeHandle = -1;                // handle being dragged (kShapeBody = the whole shape)
+    QPointF m_shapeGrabStart, m_shapeGrabEnd, m_shapeGrabPress;   // state when the drag began
 
     QPointF m_origin;    // canvas point at the widget's (0,0) corner
     double m_zoom = 1.0;
