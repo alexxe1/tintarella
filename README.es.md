@@ -39,6 +39,7 @@ Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubi
 ### Y además
 
 - Lienzo infinito con hoja lisa, punteada, cuadriculada o rayada, y zoom del 5% al 3200%
+- Cuentagotas con lupa que muestra el color exacto antes de tomarlo
 - Tema claro, oscuro o según el sistema
 - Interfaz en inglés y español
 - Formato propio `.tnt` con guardado atómico, y exportación a PNG
@@ -98,8 +99,6 @@ Cada capa es un mapa disperso de tiles de 256×256 que solo se crean donde dibuj
 - Varita mágica para seleccionar un objeto con un toque
 - Modo espejo: dibujar con un eje de simetría (horizontal, vertical o ambos)
 - Voltear una selección en horizontal o vertical
-- Lupa en el cuentagotas que muestre el color que vas a tomar
-- Mejorar la goma: hoy a veces hay que pasar más de una vez para borrar una línea
 - Exportar a PDF
 - Render con OpenGL y soporte HiDPI
 - Ejecutables listos para Windows, macOS y Linux en la página de Releases, para la versión 1.0.0

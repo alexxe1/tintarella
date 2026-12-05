@@ -48,6 +48,8 @@ QCursor rotateCursor() {
     }();
     return cursor;
 }
+constexpr int kLoupeSize = 132;                // diámetro de la lupa del cuentagotas
+constexpr int kLoupeCells = 11;                // píxeles que muestra (11×11)
 constexpr double kPatternSpacing = 32.0;       // separación del fondo (px del lienzo)
 
 } // namespace
@@ -279,6 +281,9 @@ void Canvas::paintEvent(QPaintEvent* event) {
         p.restore();
     }
 
+    if (m_tool == Tool::Eyedropper && m_hoverValid && !m_floating && m_drag == Drag::None && !m_spaceHeld)
+        drawLoupe(p);
+
     // Contorno del pincel
     const bool painting = (m_tool == Tool::Brush || m_tool == Tool::Eraser) && !m_floating;
     if (m_hoverValid && painting && !m_spaceHeld && (m_drag == Drag::None || m_drag == Drag::Paint)) {
@@ -298,10 +303,13 @@ void Canvas::paintEvent(QPaintEvent* event) {
 // ---------------------------------------------------------------- pincel
 
 double Canvas::dabRadius(double pressure) const {
+    // La goma borra siempre del tamaño del círculo que se ve (sin depender de la presión):
+    // si no, con un toque suave borraba la mitad y había que pasar varias veces.
+    if (m_erasing)
+        return std::max(m_eraserSize / 2.0, 0.5);
     // La presión va de un mínimo (trazo fino) al tamaño completo.
-    const double minFactor = m_erasing ? 0.5 : 0.15;
-    const int size = m_erasing ? m_eraserSize : m_brushSize;
-    const double r = size / 2.0 * (minFactor + (1.0 - minFactor) * std::clamp(pressure, 0.0, 1.0));
+    constexpr double minFactor = 0.15;
+    const double r = m_brushSize / 2.0 * (minFactor + (1.0 - minFactor) * std::clamp(pressure, 0.0, 1.0));
     return std::max(r, 0.5);
 }
 
@@ -371,7 +379,8 @@ void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
 void Canvas::smoothStep() {
     const double dtMs = m_smoothClock.nsecsElapsed() / 1e6;
     m_smoothClock.restart();
-    const double tau = m_smoothing * kMaxSmoothingMs;
+    // La goma sigue al lápiz sin retraso: con suavizado recortaba las curvas y dejaba restos.
+    const double tau = m_erasing ? 0.0 : m_smoothing * kMaxSmoothingMs;
     const double alpha = tau <= 0.0 ? 1.0 : 1.0 - std::exp(-dtMs / tau);
 
     const QPointF prev = m_smooth;
@@ -661,7 +670,7 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
     case Drag::Paint:
         m_raw = toCanvas(pos);
         m_rawPressure = pressure;
-        if (m_smoothing <= 0.0)
+        if (m_smoothing <= 0.0 || m_erasing)
             smoothStep();   // sin suavizado: dibujar ya, sin esperar al timer
         break;
     case Drag::Line:
@@ -778,8 +787,70 @@ void Canvas::updateCursor() {
         setCursor(Qt::CrossCursor);
 }
 
+// La lupa va arriba a la izquierda del puntero; si no entra, pasa al otro lado.
+QRect Canvas::loupeRect() const {
+    const int off = kLoupeSize / 2 + 26;
+    int cx = int(m_hoverPos.x()) - off, cy = int(m_hoverPos.y()) - off;
+    if (cx < kLoupeSize / 2 + 4)
+        cx = int(m_hoverPos.x()) + off;
+    if (cy < kLoupeSize / 2 + 4)
+        cy = int(m_hoverPos.y()) + off;
+    return QRect(cx - kLoupeSize / 2, cy - kLoupeSize / 2, kLoupeSize, kLoupeSize);
+}
+
+// Lupa: muestra ampliados los píxeles alrededor del puntero y el color del del medio
+// (el que va a tomar el cuentagotas), con su código hex.
+void Canvas::drawLoupe(QPainter& p) {
+    const QPointF c = toCanvas(m_hoverPos);
+    const QPoint center(int(std::floor(c.x())), int(std::floor(c.y())));
+    const int half = kLoupeCells / 2;
+    const QImage pixels = m_doc->render(QRect(center.x() - half, center.y() - half, kLoupeCells, kLoupeCells), m_paper)
+                              .convertToFormat(QImage::Format_RGB32);
+    const QRect box = loupeRect();
+    const double cell = double(kLoupeSize) / kLoupeCells;
+
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, false);
+    QPainterPath circle;
+    circle.addEllipse(box);
+    p.setClipPath(circle);
+    for (int y = 0; y < kLoupeCells; ++y)
+        for (int x = 0; x < kLoupeCells; ++x)
+            p.fillRect(QRectF(box.x() + x * cell, box.y() + y * cell, cell + 1, cell + 1), QColor(pixels.pixel(x, y)));
+    p.setClipping(false);
+
+    // El píxel del medio, resaltado, y el aro de la lupa (blanco por fuera, oscuro por dentro).
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRectF mid(box.x() + half * cell, box.y() + half * cell, cell, cell);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(Qt::white, 3));
+    p.drawRect(mid);
+    p.setPen(QPen(QColor(30, 30, 30), 1.2));
+    p.drawRect(mid);
+    p.setPen(QPen(Qt::white, 4));
+    p.drawEllipse(box);
+    p.setPen(QPen(QColor(30, 30, 30), 1.5));
+    p.drawEllipse(box);
+
+    // Etiqueta con el código del color, debajo de la lupa.
+    const QColor picked(pixels.pixel(half, half));
+    const QString label = picked.name().toUpper();
+    QFont font = p.font();
+    font.setPixelSize(14);
+    p.setFont(font);
+    const QRect text(box.center().x() - 42, box.bottom() + 6, 84, 24);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(30, 30, 30, 220));
+    p.drawRoundedRect(text, 8, 8);
+    p.setPen(Qt::white);
+    p.drawText(text, Qt::AlignCenter, label);
+    p.restore();
+}
+
 // Zona de pantalla que ocupa el contorno del pincel alrededor del puntero.
 QRect Canvas::ringRect() const {
+    if (m_tool == Tool::Eyedropper)
+        return loupeRect().adjusted(-8, -8, 8, 36);   // la lupa y su etiqueta
     const bool erasing = m_drag == Drag::Paint ? m_erasing : m_tool == Tool::Eraser;
     const double r = (erasing ? m_eraserSize : m_brushSize) / 2.0 * m_zoom + 4.0;
     return QRectF(m_hoverPos.x() - r, m_hoverPos.y() - r, 2 * r, 2 * r).toAlignedRect();

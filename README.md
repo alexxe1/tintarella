@@ -39,6 +39,7 @@ Ctrl+V pastes an image from the clipboard as a floating object you can place and
 ### And also
 
 - Infinite canvas with plain, dotted, grid or ruled paper, zoom from 5% to 3200%
+- An eyedropper with a magnifier that shows the exact color before you pick it
 - Light and dark themes, or follow the system
 - English and Spanish interface
 - Its own `.tnt` format, saved atomically, plus PNG export
@@ -98,8 +99,6 @@ Each layer is a sparse map of 256×256 tiles, created only where you draw, which
 - Magic wand to select an object with one tap
 - Mirror mode: draw with a symmetry axis (horizontal, vertical or both)
 - Flip a selection horizontally or vertically
-- A magnifier on the eyedropper that shows the color you are about to pick
-- Better eraser: right now it can take more than one pass to erase a line
 - PDF export
 - OpenGL rendering and HiDPI support
 - Ready-to-run builds for Windows, macOS and Linux on the Releases page, for version 1.0.0

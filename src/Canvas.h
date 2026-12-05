@@ -137,6 +137,8 @@ private:
     void clearFloating();                     // olvida la imagen flotante (sin tocar el documento)
     void setHover(QPointF pos, bool valid);
     QRect ringRect() const;
+    QRect loupeRect() const;   // lupa del cuentagotas (en coordenadas del widget)
+    void drawLoupe(QPainter& p);
     void drawBackground(QPainter& p, const QRectF& canvasArea);
 
     Document* m_doc;
