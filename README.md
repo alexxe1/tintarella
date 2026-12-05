@@ -102,6 +102,7 @@ Each layer is a sparse map of 256×256 tiles, created only where you draw, which
 - Better eraser: right now it can take more than one pass to erase a line
 - PDF export
 - OpenGL rendering and HiDPI support
+- Ready-to-run builds for Windows, macOS and Linux on the Releases page, for version 1.0.0
 
 Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
