@@ -1,5 +1,5 @@
-# Compila Tintarella en Linux, Windows y macOS y publica los ejecutables en la release.
-# Se dispara al subir una etiqueta que empiece con "v" (por ejemplo: git tag v1.0.0 && git push --tags).
+# Builds Tintarella on Linux, Windows and macOS and publishes the binaries to the release.
+# Runs when a tag starting with "v" is pushed (for example: git tag v1.0.0 && git push --tags).
 name: Release
 
 on:

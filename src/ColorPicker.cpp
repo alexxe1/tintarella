@@ -18,16 +18,16 @@
 #include <functional>
 #include <numbers>
 
-// ---------------------------------------------------------------- rueda de color
+// ---------------------------------------------------------------- color wheel
 
-// Aro con los tonos y, adentro, un cuadrado: saturación hacia la derecha y valor
-// (brillo) hacia arriba. Es grande a propósito: se maneja con el lápiz.
+// A ring of hues with a square inside: saturation to the right, value (brightness) upwards.
+// Big on purpose: it is used with a pen.
 class ColorWheel : public QWidget {
 public:
     static constexpr int kSize = 260;
-    static constexpr double kOuter = 127.0;   // radio exterior del aro
-    static constexpr double kInner = 92.0;    // radio interior: el aro mide 35 px de grosor
-    static constexpr double kSquare = 126.0;  // lado del cuadrado (entra justo dentro del aro)
+    static constexpr double kOuter = 127.0;   // outer radius of the ring
+    static constexpr double kInner = 92.0;    // inner radius: the ring is 35 px thick
+    static constexpr double kSquare = 126.0;  // side of the square (fits just inside the ring)
 
     explicit ColorWheel(QWidget* parent) : QWidget(parent) {
         setFixedSize(kSize, kSize);
@@ -41,7 +41,7 @@ public:
         update();
     }
 
-    std::function<void(double, double, double)> onChange;   // lo avisa cuando el usuario lo mueve
+    std::function<void(double, double, double)> onChange;   // called when the user moves it
 
 protected:
     void paintEvent(QPaintEvent*) override {
@@ -49,7 +49,7 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         const QPointF c = center();
 
-        // Aro de tonos: un degradé cónico (empieza a las 3 en punto y gira en contra del reloj).
+        // Hue ring: a conical gradient (starts at 3 o'clock, goes counter-clockwise).
         QConicalGradient hues(c, 0);
         for (int i = 0; i <= 6; ++i)
             hues.setColorAt(i / 6.0, QColor::fromHsvF(float(std::fmod(i / 6.0, 1.0)), 1.0f, 1.0f));
@@ -59,7 +59,7 @@ protected:
         hole.addEllipse(c, kInner, kInner);
         p.fillPath(ring.subtracted(hole), QBrush(hues));
 
-        // Cuadrado: blanco → tono puro hacia la derecha, y transparente → negro hacia abajo.
+        // Square: white to pure hue towards the right, transparent to black downwards.
         const QRectF sq = square();
         const QColor pure = QColor::fromHsvF(float(m_h), 1.0f, 1.0f);
         QLinearGradient sat(sq.topLeft(), sq.topRight());
@@ -73,7 +73,7 @@ protected:
         p.fillPath(squarePath, sat);
         p.fillPath(squarePath, val);
 
-        // Marcadores: aro blanco con sombra oscura, se ven sobre cualquier color.
+        // Markers: white ring with a dark shadow, visible on any color.
         auto marker = [&](QPointF pos, const QColor& fill) {
             p.setBrush(Qt::NoBrush);
             p.setPen(QPen(QColor(0, 0, 0, 150), 5.5));
@@ -113,7 +113,7 @@ private:
 
     void apply(QPointF p) {
         if (m_mode == Mode::Hue) {
-            // Ángulo del puntero respecto al centro (contra el reloj desde las 3) → tono.
+            // Pointer angle around the center (counter-clockwise from 3 o'clock) gives the hue.
             const double angle = std::atan2(-(p.y() - center().y()), p.x() - center().x());
             m_h = std::fmod(angle / (2 * std::numbers::pi) + 1.0, 1.0);
         } else if (m_mode == Mode::SatVal) {
@@ -132,7 +132,7 @@ private:
     double m_h = 0, m_s = 0, m_v = 0;
 };
 
-// ---------------------------------------------------------------- color rápido
+// ---------------------------------------------------------------- quick color
 
 class ColorChip : public QToolButton {
 public:
@@ -178,7 +178,7 @@ ColorPicker::ColorPicker(QWidget* parent) : QFrame(parent) {
     };
     root->addWidget(m_wheel, 0, Qt::AlignHCenter);
 
-    // Modo de ajuste fino: HSV, RGB o Hex
+    // Fine-tuning mode: HSV, RGB or Hex
     auto* modes = new QHBoxLayout;
     modes->setSpacing(6);
     const char* names[3] = {"HSV", "RGB", "Hex"};
@@ -194,7 +194,7 @@ ColorPicker::ColorPicker(QWidget* parent) : QFrame(parent) {
     }
     root->addLayout(modes);
 
-    // Página 0: tres sliders (significan H/S/V o R/G/B según el modo). Página 1: código hex.
+    // Page 0: three sliders (H/S/V or R/G/B depending on the mode). Page 1: hex code.
     m_stack = new QStackedWidget(this);
     auto* sliderPage = new QWidget(m_stack);
     auto* grid = new QGridLayout(sliderPage);
@@ -222,7 +222,7 @@ ColorPicker::ColorPicker(QWidget* parent) : QFrame(parent) {
     m_hex->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("#?[0-9a-fA-F]{0,6}")), m_hex));
     m_hex->setAlignment(Qt::AlignCenter);
     connect(m_hex, &QLineEdit::textEdited, this, &ColorPicker::onHexEdited);
-    connect(m_hex, &QLineEdit::editingFinished, m_hex, &QWidget::clearFocus);   // el foco vuelve al lienzo
+    connect(m_hex, &QLineEdit::editingFinished, m_hex, &QWidget::clearFocus);   // focus goes back to the canvas
     hexLayout->addWidget(m_hex);
     hexLayout->addStretch();
     m_stack->addWidget(sliderPage);
@@ -262,7 +262,7 @@ void ColorPicker::setColor(const QColor& color) {
 void ColorPicker::fromColor(const QColor& c) {
     const double hue = c.hsvHueF();
     if (hue >= 0 && c.hsvSaturationF() > 0 && c.valueF() > 0)
-        m_h = hue;   // en un gris el tono no está definido: se conserva el anterior
+        m_h = hue;   // a gray has no defined hue: keep the previous one
     m_s = c.hsvSaturationF();
     m_v = c.valueF();
 }
@@ -284,8 +284,8 @@ void ColorPicker::setMode(int mode) {
     syncControls();
 }
 
-// Pone cada control en el valor actual. Se puede saltear el que originó el cambio,
-// para que no se mueva solo mientras se lo arrastra.
+// Puts every control at the current value. The one that caused the change can be skipped,
+// so it does not move by itself while being dragged.
 void ColorPicker::syncControls(bool skipSliders, bool skipHex) {
     m_syncing = true;
     const QColor c = color();
@@ -325,7 +325,7 @@ void ColorPicker::onSliderMoved() {
 void ColorPicker::onHexEdited(const QString& text) {
     const QString code = text.startsWith(QLatin1Char('#')) ? text : QStringLiteral("#") + text;
     if (code.size() != 7)
-        return;   // todavía está escribiendo
+        return;   // still typing
     const QColor c(code);
     if (!c.isValid())
         return;

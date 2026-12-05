@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Tintarella VERSION 0.1 LANGUAGES CXX)
+project(Tintarella VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,7 @@ add_executable(tintarella
 
 target_link_libraries(tintarella PRIVATE Qt6::Widgets Qt6::Svg)
 
-# En Windows sin consola, y en macOS como paquete .app (hace falta para macdeployqt).
+# No console window on Windows, and an .app bundle on macOS (needed by macdeployqt).
 set_target_properties(tintarella PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)
 
 if(MSVC)

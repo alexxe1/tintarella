@@ -2,31 +2,30 @@
 
 #include <QColor>
 
-// Paleta de la interfaz: violeta pastel como color de selección, y blanco/negro
-// (o su versión oscura) para todo lo demás.
+// Interface palette: pastel violet for the selection, white/black (or dark versions) for the rest.
 enum class ThemeMode { System = 0, Light = 1, Dark = 2 };
 
 struct Theme {
     bool dark = false;
-    QColor window;      // fondo de menús y diálogos
-    QColor panel;       // fondo de paneles y botones
-    QColor ink;         // texto e íconos
-    QColor border;      // bordes de paneles y botones
-    QColor muted;       // texto e íconos apagados (p. ej. capa oculta)
-    QColor hover;       // botón bajo el puntero
-    QColor pressed;     // botón apretado
-    QColor accent;      // lo que está seleccionado (violeta pastel)
-    QColor accentStrong;  // violeta más fuerte: parte llena de los sliders
-    QColor track;       // riel de los sliders
-    QColor disabled;    // borde de botones deshabilitados
-    QColor paper;       // color del lienzo
-    QColor dots;        // puntos del fondo punteado
-    QColor lines;       // líneas del cuadriculado y del rayado
-    QColor defaultInk;        // color principal de fábrica
-    QColor defaultSecondary;  // color secundario de fábrica
+    QColor window;      // menu and dialog background
+    QColor panel;       // panel and button background
+    QColor ink;         // text and icons
+    QColor border;      // panel and button borders
+    QColor muted;       // dimmed text and icons (e.g. hidden layer)
+    QColor hover;       // button under the pointer
+    QColor pressed;     // pressed button
+    QColor accent;      // selected things (pastel violet)
+    QColor accentStrong;  // stronger violet: filled part of sliders
+    QColor track;       // slider rail
+    QColor disabled;    // disabled button border
+    QColor paper;       // canvas color
+    QColor dots;        // dots of the dotted background
+    QColor lines;       // lines of the grid and ruled backgrounds
+    QColor defaultInk;        // default primary color
+    QColor defaultSecondary;  // default secondary color
 };
 
-// Mezcla dos colores: t = 0 devuelve a, t = 1 devuelve b.
+// Blends two colors: t = 0 returns a, t = 1 returns b.
 inline QColor mixColors(const QColor& a, const QColor& b, double t) {
     return QColor::fromRgbF(float(a.redF() + (b.redF() - a.redF()) * t),
                             float(a.greenF() + (b.greenF() - a.greenF()) * t),

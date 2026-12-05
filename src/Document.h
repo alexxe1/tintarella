@@ -11,9 +11,8 @@
 #include <unordered_map>
 #include <vector>
 
-// El lienzo infinito se divide en tiles cuadrados. Solo existen los tiles
-// donde se dibujó algo, así que el lienzo no tiene límites ni gasta memoria
-// en zonas vacías.
+// The infinite canvas is split into square tiles. Tiles only exist where something was drawn,
+// so the canvas has no limits and uses no memory on empty areas.
 constexpr int kTileSize = 256;
 
 struct TileKey {
@@ -32,8 +31,7 @@ struct TileKeyHash {
 
 using TileMap = std::unordered_map<TileKey, QImage, TileKeyHash>;
 
-// División que redondea hacia -infinito (la de C++ trunca hacia 0, y eso
-// rompe con coordenadas negativas).
+// Division that rounds towards -infinity (C++ truncates towards 0, which breaks with negative coordinates).
 inline int floorDiv(int a, int b) {
     return a >= 0 ? a / b : -((-a + b - 1) / b);
 }
@@ -48,7 +46,7 @@ struct Layer {
     QString name;
     bool visible = true;
     double opacity = 1.0;
-    bool locked = false;   // una capa bloqueada no se puede pintar, borrar ni transformar
+    bool locked = false;   // a locked layer cannot be painted, erased or transformed
     TileMap tiles;
 
     const QImage* tile(TileKey k) const;
@@ -59,63 +57,63 @@ class Document {
 public:
     Document();
 
-    // Índice 0 = capa de abajo.
+    // Index 0 = bottom layer.
     std::vector<std::shared_ptr<Layer>> layers;
     int current = 0;
-    QPainterPath selection;   // en coordenadas del lienzo; vacía = no hay selección
+    QPainterPath selection;   // in canvas coordinates; empty = no selection
 
     void clear();
     Layer& currentLayer() { return *layers[current]; }
-    // addLayer la inserta arriba de la actual. Si `undoable` es true, Deshacer la quita.
+    // addLayer inserts above the current one. If `undoable` is true, Undo removes it.
     int addLayer(const QString& name = {}, bool undoable = true);
-    void removeLayer(int index);               // Deshacer la trae de vuelta, con todo su contenido
-    // Une las capas indicadas en la más baja de ellas (solo suma lo visible). Un solo paso de deshacer.
+    void removeLayer(int index);               // Undo brings it back with all its content
+    // Merges the given layers into the lowest of them (only visible content is added). One undo step.
     bool mergeLayers(std::vector<int> indices);
-    int duplicateLayer(int index);             // copia la capa justo arriba de sí misma
-    bool moveLayer(int from, int to);          // cambia el orden (0 = abajo)
-    static QRect layerBounds(const Layer& layer);   // área con píxeles no transparentes de una capa
+    int duplicateLayer(int index);             // copies the layer just above itself
+    bool moveLayer(int from, int to);          // changes the order (0 = bottom)
+    static QRect layerBounds(const Layer& layer);   // area with non-transparent pixels of a layer
 
     QColor sampleColor(QPoint canvasPos, const QColor& paper) const;
-    // Guardado en un archivo propio (.tnt): las capas con sus tiles en PNG.
+    // Saved in a format of its own (.tnt): layers with their tiles as PNG.
     bool save(const QString& path, QString* error = nullptr) const;
     bool load(const QString& path, QString* error = nullptr);
 
-    // Sube cada vez que cambia algo que vale la pena guardar. Comparando con el
-    // valor que tenía al guardar se sabe si hay cambios sin guardar.
+    // Goes up every time something worth saving changes. Comparing it with the value at
+    // save time tells whether there are unsaved changes.
     unsigned long long revision() const { return m_revision; }
     void markChanged() { ++m_revision; }
 
-    QRect bounds() const;                      // área con píxeles no transparentes
+    QRect bounds() const;                      // area with non-transparent pixels
     QImage render(const QRect& area, const QColor& paper) const;
 
-    // Deshacer: antes de modificar un tile durante un trazo se guarda una
-    // copia. Deshacer/rehacer intercambia esas copias con el contenido actual.
+    // Undo: before a tile is modified during a stroke a copy is saved.
+    // Undo/redo swaps those copies with the current content.
     void beginStroke();
     void touchTile(TileKey k);
-    // Si el trazo también cambió la selección, se pasa cómo estaba antes: Deshacer la
-    // devuelve junto con los píxeles, en un solo paso.
+    // If the stroke also changed the selection, pass how it was before: Undo gives it back
+    // together with the pixels, in a single step.
     void endStroke(const QPainterPath* selectionBefore = nullptr);
-    // Registra un cambio de selección (ya aplicado a `selection`) para poder deshacerlo.
+    // Records a selection change (already applied to `selection`) so it can be undone.
     void pushSelectionChange(const QPainterPath& before);
-    void abortStroke();   // descarta el trazo en curso y devuelve los tiles a como estaban
+    void abortStroke();   // discards the stroke in progress and puts the tiles back as they were
     bool undo();
     bool redo();
 
 private:
-    // Un paso de deshacer es de uno de dos tipos:
-    //  - cambio de píxeles: `layer` + copias de los tiles tocados (QImage nula = no existía)
-    //  - agregar/borrar una capa: `held` guarda la capa (así sigue viva aunque no esté en
-    //    la lista) y `index` su posición. Aplicarlo alterna: si la capa está, se saca; si no, se pone.
+    // An undo step is one of these kinds:
+    //  - pixel change: `layer` + copies of the touched tiles (null QImage = did not exist)
+    //  - add/remove a layer: `held` keeps the layer (alive even when it is not in the list)
+    //    and `index` its position. Applying it toggles: if the layer is there it is removed, otherwise inserted.
     struct UndoStep {
         std::weak_ptr<Layer> layer;
         TileMap tiles;
         std::shared_ptr<Layer> held;
         int index = 0;
-        // Selección: en un paso de solo-selección (`isSelection`) o junto a un cambio de
-        // píxeles (`hasSel`) se guarda la selección "de la otra punta", y aplicar el paso la intercambia.
-        bool isMove = false;   // cambio de orden: `moveFrom` y `moveTo` se intercambian al aplicarlo
+        // Selection: in a selection-only step (`isSelection`) or alongside a pixel change (`hasSel`)
+        // the selection from "the other end" is stored, and applying the step swaps it.
+        bool isMove = false;   // order change: `moveFrom` and `moveTo` are swapped when applied
         int moveFrom = 0, moveTo = 0;
-        int group = 0;   // pasos con el mismo grupo (≠ 0) se deshacen y rehacen juntos
+        int group = 0;   // steps with the same non-zero group are undone and redone together
         bool isSelection = false;
         bool hasSel = false;
         QPainterPath sel;

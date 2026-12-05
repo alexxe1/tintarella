@@ -16,7 +16,7 @@ void setLanguage(const QString& code) {
     g_language = code;
     g_table.clear();
     if (code == QStringLiteral("en"))
-        return;   // el inglés es el texto original: no hay tabla
+        return;   // English is the source text: there is no table
 
     QFile file(QStringLiteral(":/i18n/%1.json").arg(code));
     if (!file.open(QIODevice::ReadOnly))

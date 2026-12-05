@@ -4,7 +4,7 @@ Bug reports and pull requests are welcome. If you report a tablet issue, please 
 
 ## Code style
 
-The code is C++20 with Qt 6 Widgets. Comments are in Spanish. Everything you can touch in the interface is at least about 48 px so it works with a pen, and colors come from `src/Theme.h`, never hard-coded in widgets.
+The code is C++20 with Qt 6 Widgets. Comments are in English. Everything you can touch in the interface is at least about 48 px so it works with a pen, and colors come from `src/Theme.h`, never hard-coded in widgets.
 
 ## Interface text and translations
 

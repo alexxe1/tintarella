@@ -23,14 +23,14 @@ namespace {
 
 constexpr double kMinZoom = 0.05;
 constexpr double kMaxZoom = 32.0;
-constexpr double kSnapDegrees = 15.0;          // ángulos de la línea con Shift
-constexpr double kMaxLagPx = 16.0;             // cuánto puede "atrasarse" el pincel (px de pantalla) con suavizado al máximo
-constexpr double kCatchUpMs = 90.0;            // con el lápiz quieto, el pincel lo alcanza en este tiempo
-constexpr double kHandleHit = 30.0;            // radio (px de pantalla) para agarrar una esquina
+constexpr double kSnapDegrees = 15.0;          // angle steps of the Shift line
+constexpr double kMaxLagPx = 16.0;             // how far (screen px) the brush may lag behind the pen at maximum smoothing
+constexpr double kCatchUpMs = 90.0;            // with the pen still, the brush catches up in about this time
+constexpr double kHandleHit = 30.0;            // radius (screen px) to grab a corner
 constexpr double kHandleSize = 22.0;
-constexpr double kRotateRing = 56.0;           // ancho de la zona de rotación, justo afuera de cada esquina
+constexpr double kRotateRing = 56.0;           // width of the rotation zone, just outside each corner
 
-// Cursor de rotación: una flecha curva (blanca por fuera y oscura por dentro, para que se vea sobre cualquier fondo).
+// Rotation cursor: a curved arrow (white outside, dark inside, so it shows on any background).
 QCursor rotateCursor() {
     static const QCursor cursor = [] {
         QPixmap pm(32, 32);
@@ -39,7 +39,7 @@ QCursor rotateCursor() {
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF arc(7, 7, 18, 18);
         const QPointF end(16 + 9 * std::cos(310 * std::numbers::pi / 180), 16 - 9 * std::sin(310 * std::numbers::pi / 180));
-        const QPointF dir(0.766, -0.643), perp(0.643, 0.766);   // sentido del arco en su extremo
+        const QPointF dir(0.766, -0.643), perp(0.643, 0.766);   // direction of the arc at its end
         const QPolygonF head({end + dir * 7, end + perp * 5, end - perp * 5});
         for (int pass = 0; pass < 2; ++pass) {
             const QColor c = pass == 0 ? QColor(255, 255, 255) : QColor(30, 30, 30);
@@ -53,23 +53,23 @@ QCursor rotateCursor() {
     }();
     return cursor;
 }
-constexpr double kAxisHit = 20.0;               // qué tan cerca (px) hay que tocar para agarrar un eje de espejo
-constexpr int kLoupeSize = 132;                // diámetro de la lupa del cuentagotas
-constexpr int kLoupeCells = 11;                // píxeles que muestra (11×11)
-constexpr double kPatternSpacing = 32.0;       // separación del fondo (px del lienzo)
+constexpr double kAxisHit = 20.0;               // how close (px) a touch must be to grab a mirror axis
+constexpr int kLoupeSize = 132;                // diameter of the eyedropper magnifier
+constexpr int kLoupeCells = 11;                // pixels it shows (11x11)
+constexpr double kPatternSpacing = 32.0;       // background pattern spacing (canvas px)
 
-// Resultado de un relleno por inundación: la máscara (1 = pertenece a la zona) y su rectángulo.
+// Result of a flood fill: the mask (1 = belongs to the area) and its bounding box.
 struct FloodResult {
     std::vector<unsigned char> mask;
     int w = 0, h = 0;
     int minX = 0, minY = 0, maxX = -1, maxY = -1;
-    bool touchesBorder = false;   // la zona llega al borde de la imagen (no está cerrada)
+    bool touchesBorder = false;   // the area reaches the image border (it is not closed)
     bool empty() const { return maxX < 0; }
     bool at(int x, int y) const { return x >= 0 && y >= 0 && x < w && y < h && mask[size_t(y) * w + x]; }
 };
 
-// Relleno por líneas (scanline): en vez de apilar cada píxel se apilan tramos horizontales.
-// Un píxel pertenece a la zona si ningún canal (incluido el alfa) difiere del de la semilla en más de `tol`.
+// Scanline fill: horizontal runs are stacked instead of single pixels.
+// A pixel belongs to the area if no channel (alpha included) differs from the seed by more than `tol`.
 FloodResult floodRegion(const QImage& img, QPoint start, int tol) {
     FloodResult r;
     r.w = img.width();
@@ -108,7 +108,7 @@ FloodResult floodRegion(const QImage& img, QPoint start, int tol) {
             const int y = s.y() + dy;
             if (y < 0 || y >= h)
                 continue;
-            bool inRun = false;   // un punto de partida por cada tramo del renglón vecino
+            bool inRun = false;   // one starting point per run of the neighboring row
             for (int x = x0; x <= x1; ++x) {
                 const bool ok = !r.mask[size_t(y) * w + x] && matches(pixel(x, y));
                 if (ok && !inRun)
@@ -129,15 +129,15 @@ Canvas::Canvas(Document* doc, QWidget* parent)
     setFocusPolicy(Qt::StrongFocus);
     setTabletTracking(true);
 
-    // El suavizado avanza a ritmo fijo, independiente de cuántos eventos
-    // mande la tableta. Así el pincel sigue "alcanzando" al lápiz aunque se quede quieto.
+    // Smoothing advances at a fixed rate, independent of how many events the tablet sends.
+    // This way the brush keeps catching up with the pen even when it stops.
     m_smoothTimer.setTimerType(Qt::PreciseTimer);
     m_smoothTimer.setInterval(4);
     connect(&m_smoothTimer, &QTimer::timeout, this, &Canvas::smoothStep);
 
     m_origin = QPointF(-200, -150);
 
-    // Animación leve del borde de la selección (solo se repinta la zona de la selección).
+    // Subtle animation of the selection border (only the selection area is repainted).
     m_antsTimer.setInterval(70);
     connect(&m_antsTimer, &QTimer::timeout, this, [this] {
         if (m_doc->selection.isEmpty() || m_floating)
@@ -149,7 +149,7 @@ Canvas::Canvas(Document* doc, QWidget* parent)
     updateCursor();
 }
 
-// ---------------------------------------------------------------- herramientas
+// ---------------------------------------------------------------- tools
 
 void Canvas::setTool(Tool tool) {
     if (tool == Tool::Eyedropper && m_tool != Tool::Eyedropper)
@@ -165,7 +165,7 @@ void Canvas::setEraserSize(int px) { m_eraserSize = std::clamp(px, 1, 500); upda
 void Canvas::setSmoothing(double amount) { m_smoothing = std::clamp(amount, 0.0, 1.0); }
 void Canvas::setPressureSensitivity(double amount) { m_pressureSensitivity = std::clamp(amount, 0.0, 1.0); }
 void Canvas::setMirror(bool vertical, bool horizontal) {
-    // Al encenderse, el eje aparece en el centro de lo que se ve.
+    // When turned on, the axis appears at the center of the view.
     const QPointF center = toCanvas(QPointF(width() / 2.0, height() / 2.0));
     if (vertical && !m_mirrorV)
         m_axisX = std::round(center.x());
@@ -201,7 +201,7 @@ void Canvas::setTheme(const Theme& theme) {
     update();
 }
 
-// ---------------------------------------------------------------- vista
+// ---------------------------------------------------------------- view
 
 void Canvas::setZoomAt(double zoom, QPointF widgetAnchor) {
     const QPointF anchor = toCanvas(widgetAnchor);
@@ -234,13 +234,13 @@ void Canvas::resetZoom() {
     setZoomAt(1.0, rect().center());
 }
 
-// ---------------------------------------------------------------- dibujo en pantalla
+// ---------------------------------------------------------------- drawing on screen
 
 void Canvas::drawBackground(QPainter& p, const QRectF& area) {
     if (m_background == Background::Plain)
         return;
 
-    // Si el patrón queda muy apretado al alejar, se duplica la separación.
+    // If the pattern gets too tight when zooming out, the spacing is doubled.
     double spacing = kPatternSpacing;
     while (spacing * m_zoom < 10.0)
         spacing *= 2.0;
@@ -281,8 +281,8 @@ void Canvas::paintEvent(QPaintEvent* event) {
     const QRectF area(toCanvas(dirty.topLeft()), toCanvas(dirty.bottomRight() + QPoint(1, 1)));
     drawBackground(p, area);
 
-    // Cada tile se dibuja en un rectángulo de píxeles enteros calculado a partir
-    // de sus esquinas, así tiles vecinos comparten borde y no aparecen rayitas.
+    // Each tile is drawn into a whole-pixel rectangle computed from its corners,
+    // so neighboring tiles share an edge and no hairline gaps appear.
     p.setRenderHint(QPainter::SmoothPixmapTransform, m_zoom < 1.0);
     const TileKey a = tileAt(area.topLeft().toPoint() - QPoint(1, 1));
     const TileKey b = tileAt(area.bottomRight().toPoint() + QPoint(1, 1));
@@ -314,7 +314,7 @@ void Canvas::paintEvent(QPaintEvent* event) {
     p.setOpacity(1.0);
     p.setRenderHint(QPainter::Antialiasing);
 
-    // Ejes del modo espejo
+    // Mirror mode axes
     if (m_mirrorV || m_mirrorH) {
         QPen axisPen(m_accent, 2, Qt::DashLine);
         p.setPen(axisPen);
@@ -328,11 +328,11 @@ void Canvas::paintEvent(QPaintEvent* event) {
         }
     }
 
-    // Imagen flotante: la imagen, un marco punteado y una manija grande en cada esquina
+    // Floating image: the image, a dashed frame and a big handle on each corner
     if (m_floating) {
         const QRectF r = floatWidgetRect();
         p.save();
-        p.translate(r.center());   // todo (imagen, marco y manijas) gira alrededor del centro
+        p.translate(r.center());   // everything (image, frame and handles) rotates around the center
         p.rotate(m_floatAngle);
         p.translate(-r.center());
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
@@ -347,7 +347,7 @@ void Canvas::paintEvent(QPaintEvent* event) {
         p.restore();
     }
 
-    // Selección: relleno suave + borde blanco con trazo oscuro punteado (se ve sobre cualquier fondo)
+    // Selection: soft fill + white border with a dashed dark stroke (visible on any background)
     if (!m_doc->selection.isEmpty() && !m_floating) {
         QTransform toWidgetSpace;
         toWidgetSpace.scale(m_zoom, m_zoom);
@@ -363,19 +363,19 @@ void Canvas::paintEvent(QPaintEvent* event) {
         p.drawPath(outline);
         QPen dashed(QColor(30, 30, 30), 1.5);
         dashed.setDashPattern({4, 4});
-        dashed.setDashOffset(m_antsOffset);   // el borde "camina" despacio
+        dashed.setDashOffset(m_antsOffset);   // the border slowly "walks"
         p.setPen(dashed);
         p.drawPath(outline);
     }
 
-    // Vista previa de la línea recta
+    // Straight line preview
     if (m_drag == Drag::Line) {
         const QColor c = m_erasing ? QColor(200, 200, 200, 160) : m_color;
         p.setPen(QPen(c, 2.0 * dabRadius(m_linePressure) * m_zoom, Qt::SolidLine, Qt::RoundCap));
         p.drawLine(toWidget(m_lineStart), toWidget(m_lineEnd));
     }
 
-    // Vista previa de la forma
+    // Shape preview
     if (m_drag == Drag::Shape) {
         p.save();
         p.scale(m_zoom, m_zoom);
@@ -387,7 +387,7 @@ void Canvas::paintEvent(QPaintEvent* event) {
     if (m_tool == Tool::Eyedropper && m_hoverValid && !m_floating && m_drag == Drag::None && !m_spaceHeld)
         drawLoupe(p);
 
-    // Contorno del pincel
+    // Brush outline
     const bool painting = (m_tool == Tool::Brush || m_tool == Tool::Eraser) && !m_floating;
     if (m_hoverValid && painting && !m_spaceHeld && (m_drag == Drag::None || m_drag == Drag::Paint)) {
         const bool erasing = m_drag == Drag::Paint ? m_erasing : m_tool == Tool::Eraser;
@@ -403,24 +403,24 @@ void Canvas::paintEvent(QPaintEvent* event) {
     }
 }
 
-// ---------------------------------------------------------------- pincel
+// ---------------------------------------------------------------- brush
 
 double Canvas::dabRadius(double pressure) const {
-    // La goma borra siempre del tamaño del círculo que se ve (sin depender de la presión):
-    // si no, con un toque suave borraba la mitad y había que pasar varias veces.
+    // The eraser always erases the size of the visible circle (independent of pressure);
+    // otherwise a light touch erased half and it took several passes.
     if (m_erasing)
         return std::max(m_eraserSize / 2.0, 0.5);
-    // Curva de presión: p^gamma. Con gamma < 1 se llega al grosor completo apretando menos.
-    // Sensibilidad 0.5 → lineal (gamma 1); 1 → gamma ≈ 0.35; 0 → gamma ≈ 2.8.
+    // Pressure curve: p^gamma. With gamma < 1 full width is reached with less pressure.
+    // Sensitivity 0.5 = linear (gamma 1); 1 = gamma ~0.35; 0 = gamma ~2.8.
     const double gamma = std::pow(2.0, (0.5 - m_pressureSensitivity) * 3.0);
     const double curved = std::pow(std::clamp(pressure, 0.0, 1.0), gamma);
-    // La presión va de un mínimo (trazo fino) al tamaño completo.
+    // Pressure goes from a minimum (thin stroke) to full size.
     constexpr double minFactor = 0.12;
     const double r = m_brushSize / 2.0 * (minFactor + (1.0 - minFactor) * curved);
     return std::max(r, 0.5);
 }
 
-// Estampa círculos ("dabs") a lo largo del segmento a→b, interpolando la presión.
+// Stamps circles ("dabs") along the segment a->b, interpolating pressure.
 void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
     struct Dab { QPointF center; double radius; };
     std::vector<Dab> dabs;
@@ -458,7 +458,7 @@ void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
             if (!hit || (m_erasing && !layer.tile(key)))
                 continue;
 
-            m_doc->touchTile(key);   // guarda el estado previo para deshacer
+            m_doc->touchTile(key);   // saves the previous state for undo
             QImage& img = layer.tileOrCreate(key);
             QPainter p(&img);
             p.setRenderHint(QPainter::Antialiasing);
@@ -470,7 +470,7 @@ void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
                 p.setBrush(m_color);
             }
             if (!m_doc->selection.isEmpty())
-                p.setClipPath(m_doc->selection.translated(-tr.topLeft()));   // solo se pinta adentro de la selección
+                p.setClipPath(m_doc->selection.translated(-tr.topLeft()));   // only paint inside the selection
             p.translate(-tr.topLeft());
             for (const Dab& dab : dabs)
                 p.drawEllipse(dab.center, dab.radius, dab.radius);
@@ -481,7 +481,7 @@ void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
                .toAlignedRect().adjusted(-3, -3, 3, 3));
     };
 
-    // Con el modo espejo se pinta además una copia reflejada por cada eje (y una más si hay los dos).
+    // With mirror mode a reflected copy is also painted for each axis (and one more if both are on).
     auto reflected = [&](bool flipX, bool flipY) {
         std::vector<Dab> copy = dabs;
         for (Dab& d : copy) {
@@ -501,42 +501,40 @@ void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
         paintDabs(reflected(true, true));
 }
 
-// Modo smooth. El pincel persigue al lápiz con un filtro que se mide en DISTANCIA y no en
-// tiempo: por cada píxel que avanza el lápiz, el pincel recorre una parte fija del camino
-// que le falta. Así el atraso queda acotado a unos pocos píxeles (`kMaxLagPx` × suavizado)
-// sin importar la velocidad: escribiendo rápido las letras no se deforman, y escribiendo
-// despacio igual se filtra el temblor de la mano. Un término de tiempo hace que, con el
-// lápiz quieto, el pincel termine de alcanzarlo.
+// Smooth mode. The brush chases the pen with a filter measured in DISTANCE, not time:
+// for every pixel the pen moves, the brush covers a fixed fraction of the remaining path.
+// So the lag stays bounded to a few pixels (`kMaxLagPx` x smoothing) at any speed: letters
+// keep their shape when writing fast, and hand tremor is still filtered when writing slowly.
+// A time term lets the brush finish catching up when the pen is still.
 void Canvas::smoothStep() {
     const double dtMs = m_smoothClock.nsecsElapsed() / 1e6;
     m_smoothClock.restart();
-    const double moved = QLineF(m_lastRaw, m_raw).length() * m_zoom;   // px de pantalla desde el paso anterior
+    const double moved = QLineF(m_lastRaw, m_raw).length() * m_zoom;   // screen px since the previous step
     m_lastRaw = m_raw;
 
     double alpha = 1.0;
-    if (!m_erasing && m_smoothing > 0.0) {   // la goma sigue al lápiz sin atraso
+    if (!m_erasing && m_smoothing > 0.0) {   // the eraser follows the pen without lag
         const double lag = m_smoothing * kMaxLagPx;
         alpha = 1.0 - std::exp(-moved / lag - dtMs / kCatchUpMs);
     }
     m_smooth += (m_raw - m_smooth) * alpha;
-    // La presión se suaviza poco y por tiempo, para que no "salte" pero responda enseguida.
+    // Pressure is smoothed little and by time, so it does not "jump" but still responds quickly.
     const double pressureTau = 6.0 + 20.0 * m_smoothing;
     m_smoothPressure += (m_rawPressure - m_smoothPressure) * (1.0 - std::exp(-dtMs / pressureTau));
     addStrokePoint(m_smooth, m_smoothPressure);
 }
 
-// Los puntos suavizados se unen con una curva (Catmull-Rom centrípeta) en vez de con
-// rectas: en las curvas cerradas de las letras no quedan "facetas". La curva entre dos
-// puntos necesita conocer también el anterior y el siguiente, así que se dibuja con un
-// punto de atraso (4 ms).
+// Smoothed points are joined with a curve (centripetal Catmull-Rom) instead of straight
+// segments, so tight curves in letters get no facets. A curve between two points needs
+// the previous and the next one too, so drawing runs one point behind (4 ms).
 void Canvas::addStrokePoint(QPointF p, double pressure) {
     if (!m_points.empty() && QLineF(m_points.back().pos, p).length() * m_zoom < 0.4) {
-        m_points.back().pressure = std::max(m_points.back().pressure, pressure);   // casi sin moverse
+        m_points.back().pressure = std::max(m_points.back().pressure, pressure);   // barely moving
         return;
     }
     m_points.push_back({p, pressure});
     if (m_points.size() == 3 && !m_firstCurveDone) {
-        drawCurve(0);   // primer tramo (no hay punto anterior: se inventa uno en línea recta)
+        drawCurve(0);   // first segment (no previous point: one is made up in a straight line)
         m_firstCurveDone = true;
     } else if (m_points.size() == 4) {
         drawCurve(1);
@@ -544,7 +542,7 @@ void Canvas::addStrokePoint(QPointF p, double pressure) {
     }
 }
 
-// Al levantar el lápiz: el pincel va hasta donde quedó el lápiz y se dibujan los tramos pendientes.
+// When the pen is lifted: the brush goes to where the pen ended and pending segments are drawn.
 void Canvas::finishStroke() {
     addStrokePoint(m_raw, m_smoothPressure);
     const size_t n = m_points.size();
@@ -553,7 +551,7 @@ void Canvas::finishStroke() {
     } else if (n >= 3) {
         if (!m_firstCurveDone)
             drawCurve(0);
-        drawCurve(int(n) - 2);   // último tramo (el siguiente punto se inventa en línea recta)
+        drawCurve(int(n) - 2);   // last segment (the next point is made up in a straight line)
     }
     m_points.clear();
 }
@@ -566,8 +564,8 @@ void Canvas::drawCurve(int from) {
     const QPointF p0 = from > 0 ? m_points[from - 1].pos : p1 + (p1 - p2);
     const QPointF p3 = from + 2 < n ? m_points[from + 2].pos : p2 + (p2 - p1);
 
-    // Parametrización centrípeta: el "tiempo" entre puntos es la raíz de la distancia.
-    // Evita rulos y puntas raras cuando los puntos están a distancias muy distintas.
+    // Centripetal parametrization: the "time" between points is the square root of the distance.
+    // Avoids loops and odd corners when points are at very different distances.
     auto knot = [](QPointF a, QPointF b) { return std::max(1e-4, std::sqrt(QLineF(a, b).length())); };
     const double t0 = 0.0, t1 = t0 + knot(p0, p1), t2 = t1 + knot(p1, p2), t3 = t2 + knot(p2, p3);
     auto at = [&](double t) {
@@ -579,7 +577,7 @@ void Canvas::drawCurve(int from) {
         return (t2 - t) / (t2 - t1) * b1 + (t - t1) / (t2 - t1) * b2;
     };
 
-    // Se recorre la curva en pasitos de ~1.5 px de pantalla.
+    // The curve is walked in steps of ~1.5 screen px.
     const int steps = std::max(1, int(std::ceil(QLineF(p1, p2).length() * m_zoom / 1.5)));
     QPointF prev = p1;
     double prevPressure = s1.pressure;
@@ -601,25 +599,25 @@ QPointF Canvas::snappedLineEnd(QPointF c) const {
     return m_lineStart + QPointF(std::cos(angle), std::sin(angle)) * len;
 }
 
-// ---------------------------------------------------------------- formas
+// ---------------------------------------------------------------- shapes
 
 QPointF Canvas::shapeEnd(QPointF c, bool constrain) const {
     if (!constrain)
         return c;
     const QPointF v = c - m_shapeStart;
     if (m_shapeKind == ShapeKind::Line || m_shapeKind == ShapeKind::Arrow) {
-        // Ángulos de a 15°, igual que la línea recta del pincel.
+        // 15 degree steps, like the brush's straight line.
         const double step = kSnapDegrees * std::numbers::pi / 180.0;
         const double angle = std::round(std::atan2(v.y(), v.x()) / step) * step;
         return m_shapeStart + QPointF(std::cos(angle), std::sin(angle)) * std::hypot(v.x(), v.y());
     }
-    // Rectángulo / elipse: cuadrado / círculo.
+    // Rectangle / ellipse: square / circle.
     const double side = std::max(std::abs(v.x()), std::abs(v.y()));
     return m_shapeStart + QPointF(v.x() < 0 ? -side : side, v.y() < 0 ? -side : side);
 }
 
-// Dibuja la forma de a→b. El painter ya viene en coordenadas del lienzo
-// (la vista previa y el resultado final usan esta misma función).
+// Draws the shape from a to b. The painter is already in canvas coordinates
+// (the preview and the final result use this same function).
 void Canvas::paintShape(QPainter& p, QPointF a, QPointF b) const {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QPen(m_color, m_shapeSize, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
@@ -641,7 +639,7 @@ void Canvas::paintShape(QPainter& p, QPointF a, QPointF b) const {
         const double len = std::hypot(v.x(), v.y());
         if (len < 1.0)
             break;
-        // Dos trazos hacia atrás desde la punta (o un triángulo, si está activado "Filled").
+        // Two strokes back from the tip (or a triangle, if "Filled" is on).
         const double head = std::max(14.0, 4.0 * m_shapeSize);
         const double base = std::atan2(v.y(), v.x()) + std::numbers::pi;
         const double spread = 28.0 * std::numbers::pi / 180.0;
@@ -667,7 +665,7 @@ bool Canvas::layerLocked() {
 
 void Canvas::commitShape() {
     if (QLineF(m_shapeStart, m_shapeEndPos).length() * m_zoom < 2.0)
-        return;   // un toque sin arrastrar no dibuja nada
+        return;   // a tap without dragging draws nothing
     const double margin = m_shapeSize + std::max(14.0, 4.0 * m_shapeSize) + 2.0;
     const QRect area = QRectF(m_shapeStart, m_shapeEndPos).normalized()
                            .adjusted(-margin, -margin, margin, margin).toAlignedRect();
@@ -681,13 +679,13 @@ void Canvas::commitShape() {
     compositeOntoLayer(img, area.topLeft(), QPainter::CompositionMode_SourceOver);
 }
 
-// ---------------------------------------------------------------- relleno
+// ---------------------------------------------------------------- fill
 
-// Cubeta: rellena la zona del mismo color (con tolerancia) que rodea al toque. Mira
-// lo que se ve en pantalla (todas las capas) pero pinta en la capa actual, DEBAJO de
-// lo que ya hay: así los trazos conservan sus bordes suaves. Si la zona no está
-// cerrada (el relleno llega al borde de lo visible) no hace nada y avisa.
-// Lo visible en pantalla (máx. 4096×4096 alrededor del toque). Nulo si el toque queda afuera.
+// Bucket: fills the area of the same color (with tolerance) around the tap. It looks at
+// what is on screen (all layers) but paints on the current layer, UNDER what is already
+// there so strokes keep their soft edges. If the area is not closed (the fill reaches
+// the edge of the visible area) it does nothing and warns.
+// What is visible on screen (max 4096x4096 around the tap). Null if the tap is outside.
 QRect Canvas::searchArea(QPoint click) const {
     constexpr int kMaxSide = 4096;
     QRect area = QRectF(toCanvas(QPointF(0, 0)), toCanvas(QPointF(width(), height()))).toAlignedRect();
@@ -698,15 +696,15 @@ QRect Canvas::searchArea(QPoint click) const {
     return area;
 }
 
-// Varita mágica: selecciona el "objeto" bajo el toque, es decir todo lo dibujado que está conectado
-// en la capa actual (o, si se toca un lugar vacío, esa zona vacía cerrada).
+// Magic wand: selects the "object" under the tap, i.e. everything drawn that is connected
+// on the current layer (or, if an empty spot is tapped, that closed empty area).
 void Canvas::wandSelect(QPointF widgetPos, Qt::KeyboardModifiers mods) {
     const QPoint click(int(std::floor(toCanvas(widgetPos).x())), int(std::floor(toCanvas(widgetPos).y())));
     const QRect area = searchArea(click);
     if (area.isNull())
         return;
 
-    // Solo importa si hay algo o no: se aplana la capa a "opaco / transparente".
+    // Only presence matters: the layer is flattened to "opaque / transparent".
     QImage layerImg(area.size(), QImage::Format_ARGB32_Premultiplied);
     layerImg.fill(Qt::transparent);
     {
@@ -733,8 +731,8 @@ void Canvas::wandSelect(QPointF widgetPos, Qt::KeyboardModifiers mods) {
 
     QImage bits(region.w, region.h, QImage::Format_Mono);
     bits.setColorCount(2);
-    bits.setColor(0, qRgb(255, 255, 255));   // 0 = fuera del objeto
-    bits.setColor(1, qRgb(0, 0, 0));         // 1 = dentro (el negro es el "bit encendido" de un QBitmap)
+    bits.setColor(0, qRgb(255, 255, 255));   // 0 = outside the object
+    bits.setColor(1, qRgb(0, 0, 0));         // 1 = inside (black is the "set bit" of a QBitmap)
     bits.fill(0);
     for (int y = region.minY; y <= region.maxY; ++y)
         for (int x = region.minX; x <= region.maxX; ++x)
@@ -742,7 +740,7 @@ void Canvas::wandSelect(QPointF widgetPos, Qt::KeyboardModifiers mods) {
                 bits.setPixel(x, y, 1);
     QPainterPath shape;
     shape.addRegion(QRegion(QBitmap::fromImage(bits)));
-    shape = shape.simplified();   // une los rectángulos de la región en un solo contorno (si no, el borde animado se ve lleno de rayas)
+    shape = shape.simplified();   // merge the region's rectangles into one outline (otherwise the animated border is full of lines)
     shape.translate(area.topLeft());
 
     m_selMode = (mods & Qt::ShiftModifier) ? SelectMode::Add
@@ -781,9 +779,9 @@ void Canvas::floodFill(QPointF widgetPos) {
         return;
     }
 
-    // Dos capas de relleno: el "núcleo" (la zona exacta) reemplaza lo que haya, así volver a
-    // rellenar cambia el color; y un anillo de 1 px más, pero DEBAJO de lo dibujado, que tapa
-    // los bordes suaves (antialiasing) del trazo sin pisarlo.
+    // Two fill layers: the "core" (the exact area) replaces what is there, so filling again
+    // changes the color; and a 1 px ring, but UNDER what is drawn, covers the soft edges
+    // (antialiasing) of the surrounding stroke without covering it.
     const QRect box(minX - 1, minY - 1, maxX - minX + 3, maxY - minY + 3);
     QImage out(box.size(), QImage::Format_ARGB32_Premultiplied);
     QImage core(box.size(), QImage::Format_ARGB32_Premultiplied);
@@ -838,10 +836,10 @@ void Canvas::pickColor(QPointF widgetPos) {
     m_color = m_doc->sampleColor(QPoint(int(std::floor(c.x())), int(std::floor(c.y()))), m_paper);
     emit colorPicked(m_color);
     if (m_tool == Tool::Eyedropper)
-        setTool(m_prevTool);   // vuelve a la herramienta anterior, como Leonardo
+        setTool(m_prevTool);   // go back to the previous tool
 }
 
-// ---------------------------------------------------------------- entrada genérica
+// ---------------------------------------------------------------- generic input
 
 void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
                          Qt::KeyboardModifiers mods, bool eraserTip) {
@@ -863,7 +861,7 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
     } else if (m_floating && button == Qt::LeftButton) {
         const Grab grab = floatHit(pos);
         if (grab == Grab::None) {
-            commitFloating();   // tocar afuera confirma la imagen
+            commitFloating();   // tapping outside confirms the image
         } else {
             m_drag = Drag::Float;
             m_floatGrab = grab;
@@ -873,7 +871,7 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
         }
     } else if (button == Qt::LeftButton && (m_axisGrab = axisHit(pos)) != 0
                && (m_tool == Tool::Brush || m_tool == Tool::Eraser)) {
-        m_drag = Drag::Axis;   // se arrastra el eje de simetría
+        m_drag = Drag::Axis;   // the symmetry axis is being dragged
     } else if (button == Qt::RightButton || m_tool == Tool::Eyedropper) {
         pickColor(pos);
     } else if (button == Qt::LeftButton && (m_tool == Tool::Select || m_tool == Tool::Lasso)) {
@@ -881,7 +879,7 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
         m_selAnchor = toCanvas(pos);
         m_lasso = QPolygonF() << m_selAnchor;
         m_selBefore = m_doc->selection;
-        // Sin teclas, una selección nueva reemplaza la anterior; con Shift se le suma y con Alt se le resta.
+        // With no keys a new selection replaces the old one; Shift adds to it and Alt subtracts.
         m_selMode = (mods & Qt::ShiftModifier) ? SelectMode::Add
                   : (mods & Qt::AltModifier) ? SelectMode::Subtract : SelectMode::Replace;
         m_selBase = m_selMode == SelectMode::Replace ? QPainterPath() : m_selBefore;
@@ -890,7 +888,7 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
         wandSelect(pos, mods);
     } else if (button == Qt::LeftButton && (m_tool == Tool::Brush || m_tool == Tool::Eraser || m_tool == Tool::Fill
                                             || m_tool == Tool::Shapes) && layerLocked()) {
-        // capa bloqueada: no se dibuja
+        // locked layer: nothing is drawn
     } else if (button == Qt::LeftButton && m_tool == Tool::Fill) {
         floodFill(pos);
     } else if (button == Qt::LeftButton && m_tool == Tool::Shapes) {
@@ -926,7 +924,7 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
         m_raw = toCanvas(pos);
         m_rawPressure = pressure;
         if (m_smoothing <= 0.0 || m_erasing)
-            smoothStep();   // sin suavizado: dibujar ya, sin esperar al timer
+            smoothStep();   // no smoothing: draw now, without waiting for the timer
         break;
     case Drag::Line:
         m_lineEnd = snappedLineEnd(toCanvas(pos));
@@ -949,7 +947,7 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
         update();
         break;
     case Drag::Zoom: {
-        // Derecha o arriba acerca; izquierda o abajo aleja. Anclado donde se hizo clic.
+        // Right or up zooms in; left or down zooms out. Anchored where the click was made.
         const QPointF d = pos - m_pressPos;
         m_zoom = std::clamp(m_dragStartZoom * std::exp((d.x() - d.y()) * 0.01), kMinZoom, kMaxZoom);
         m_origin = m_dragAnchor - m_pressPos / m_zoom;
@@ -964,7 +962,7 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
         if (m_floatGrab == Grab::Move) {
             m_floatRect = m_floatStartRect.translated(cur - m_floatPress);
         } else if (m_floatGrab == Grab::Rotate) {
-            // El ángulo cambia lo que el puntero giró alrededor del centro (Shift: de a 15°).
+            // The angle changes by how much the pointer turned around the center (Shift: 15 degree steps).
             const double a0 = std::atan2(m_floatPress.y() - c0.y(), m_floatPress.x() - c0.x());
             const double a1 = std::atan2(cur.y() - c0.y(), cur.x() - c0.x());
             double degrees = m_floatStartAngle + (a1 - a0) * 180.0 / std::numbers::pi;
@@ -972,18 +970,18 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
                 degrees = std::round(degrees / kSnapDegrees) * kSnapDegrees;
             m_floatAngle = degrees;
         } else {
-            // Se escala desde la esquina opuesta, que queda fija en pantalla aunque la imagen esté girada.
+            // Scaling is from the opposite corner, which stays fixed on screen even if the image is rotated.
             const double sx = (m_floatGrab == Grab::TopRight || m_floatGrab == Grab::BottomRight) ? 1 : -1;
             const double sy = (m_floatGrab == Grab::BottomLeft || m_floatGrab == Grab::BottomRight) ? 1 : -1;
             const QSizeF s0 = m_floatStartRect.size();
             QTransform rot;
             rot.rotate(m_floatStartAngle);
             const QPointF anchor = c0 + rot.map(QPointF(-sx * s0.width() / 2, -sy * s0.height() / 2));
-            const QPointF v = rot.inverted().map(cur - anchor);   // el puntero, en el marco de la imagen
+            const QPointF v = rot.inverted().map(cur - anchor);   // the pointer, in the image's frame
             double w = std::max(8.0, sx * v.x());
             double h = std::max(8.0, sy * v.y());
             if (!shift) {
-                // Mantiene la proporción (con Shift se deforma libremente).
+                // Keeps the proportions (with Shift it deforms freely).
                 const double s = std::max(w / s0.width(), h / s0.height());
                 w = s0.width() * s;
                 h = s0.height() * s;
@@ -1030,7 +1028,7 @@ void Canvas::pointerUp() {
     if (m_drag == Drag::Select) {
         const QRectF r = m_doc->selection.boundingRect();
         if (r.width() * m_zoom < 4 || r.height() * m_zoom < 4)
-            m_doc->selection = m_selMode == SelectMode::Replace ? QPainterPath()   // un toque sin arrastrar quita la selección
+            m_doc->selection = m_selMode == SelectMode::Replace ? QPainterPath()   // a tap without dragging removes the selection
                                                                 : m_selBefore;
         if (m_doc->selection != m_selBefore)
             m_doc->pushSelectionChange(m_selBefore);
@@ -1051,7 +1049,7 @@ void Canvas::updateCursor() {
         setCursor(Qt::CrossCursor);
 }
 
-// La lupa va arriba a la izquierda del puntero; si no entra, pasa al otro lado.
+// The magnifier sits up and to the left of the pointer; if it does not fit, it flips to the other side.
 QRect Canvas::loupeRect() const {
     const int off = kLoupeSize / 2 + 26;
     int cx = int(m_hoverPos.x()) - off, cy = int(m_hoverPos.y()) - off;
@@ -1062,8 +1060,8 @@ QRect Canvas::loupeRect() const {
     return QRect(cx - kLoupeSize / 2, cy - kLoupeSize / 2, kLoupeSize, kLoupeSize);
 }
 
-// Lupa: muestra ampliados los píxeles alrededor del puntero y el color del del medio
-// (el que va a tomar el cuentagotas), con su código hex.
+// Magnifier: shows the pixels around the pointer enlarged, plus the color of the middle one
+// (the one the eyedropper will pick) with its hex code.
 void Canvas::drawLoupe(QPainter& p) {
     const QPointF c = toCanvas(m_hoverPos);
     const QPoint center(int(std::floor(c.x())), int(std::floor(c.y())));
@@ -1083,7 +1081,7 @@ void Canvas::drawLoupe(QPainter& p) {
             p.fillRect(QRectF(box.x() + x * cell, box.y() + y * cell, cell + 1, cell + 1), QColor(pixels.pixel(x, y)));
     p.setClipping(false);
 
-    // El píxel del medio, resaltado, y el aro de la lupa (blanco por fuera, oscuro por dentro).
+    // The middle pixel, highlighted, and the magnifier ring (white outside, dark inside).
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF mid(box.x() + half * cell, box.y() + half * cell, cell, cell);
     p.setBrush(Qt::NoBrush);
@@ -1096,7 +1094,7 @@ void Canvas::drawLoupe(QPainter& p) {
     p.setPen(QPen(QColor(30, 30, 30), 1.5));
     p.drawEllipse(box);
 
-    // Etiqueta con el código del color, debajo de la lupa.
+    // Color code label, below the magnifier.
     const QColor picked(pixels.pixel(half, half));
     const QString label = picked.name().toUpper();
     QFont font = p.font();
@@ -1111,18 +1109,18 @@ void Canvas::drawLoupe(QPainter& p) {
     p.restore();
 }
 
-// Zona de pantalla que ocupa el contorno del pincel alrededor del puntero.
+// Screen area taken by the brush outline around the pointer.
 QRect Canvas::ringRect() const {
     if (m_tool == Tool::Eyedropper)
-        return loupeRect().adjusted(-8, -8, 8, 36);   // la lupa y su etiqueta
+        return loupeRect().adjusted(-8, -8, 8, 36);   // the magnifier and its label
     const bool erasing = m_drag == Drag::Paint ? m_erasing : m_tool == Tool::Eraser;
     const double r = (erasing ? m_eraserSize : m_brushSize) / 2.0 * m_zoom + 4.0;
     return QRectF(m_hoverPos.x() - r, m_hoverPos.y() - r, 2 * r, 2 * r).toAlignedRect();
 }
 
-// Mueve el contorno del pincel y repinta SOLO donde estaba y donde queda.
-// El widget no se borra solo entre repintados (WA_OpaquePaintEvent), así que si
-// no se invalida la posición vieja, el círculo queda "pegado" en pantalla.
+// Moves the brush outline and repaints ONLY where it was and where it ends up.
+// The widget is not cleared between repaints (WA_OpaquePaintEvent), so if the old position
+// is not invalidated the circle stays "stuck" on screen.
 void Canvas::setHover(QPointF pos, bool valid) {
     QRect dirty = m_hoverValid ? ringRect() : QRect();
     m_hoverPos = pos;
@@ -1156,16 +1154,16 @@ QRectF Canvas::floatWidgetRect() const {
     return QRectF(toWidget(m_floatRect.topLeft()), toWidget(m_floatRect.bottomRight()));
 }
 
-// Esquinas primero (con un radio grande, pensado para el lápiz), después el interior.
+// Corners first (with a big radius, meant for the pen), then the interior.
 Canvas::Grab Canvas::floatHit(QPointF w) const {
     const QRectF r = floatWidgetRect();
-    // El punto se pasa al marco de la imagen sin rotar: así las cuentas son las de siempre.
+    // The point is mapped into the unrotated image frame, so the math is the usual one.
     const QPointF local = r.center() + QTransform().rotate(-m_floatAngle).map(w - r.center());
     const std::pair<Grab, QPointF> corners[] = {
         {Grab::TopLeft, r.topLeft()}, {Grab::TopRight, r.topRight()},
         {Grab::BottomLeft, r.bottomLeft()}, {Grab::BottomRight, r.bottomRight()},
     };
-    // En imágenes chicas el radio se achica, para que quede centro por donde agarrarlas y moverlas.
+    // On small images the radius shrinks, so there is a center left to grab and move them.
     const double radius = std::clamp(0.35 * std::min(r.width(), r.height()), 6.0, kHandleHit);
     Grab best = Grab::None;
     double bestDist = radius;
@@ -1182,18 +1180,18 @@ Canvas::Grab Canvas::floatHit(QPointF w) const {
         return best;
     if (r.contains(local))
         return Grab::Move;
-    // Un poco más afuera de una esquina: rotar.
+    // A little outside a corner: rotate.
     return nearest < radius + kRotateRing ? Grab::Rotate : Grab::None;
 }
 
-// ---------------------------------------------------------------- eventos Qt
+// ---------------------------------------------------------------- Qt events
 
 void Canvas::tabletEvent(QTabletEvent* event) {
-    // Sobre un panel flotante el lápiz no es para dibujar: se ignora el evento
-    // para que Qt lo convierta en un clic de mouse y el botón lo reciba.
-    // (Si ya hay un trazo en curso, se sigue dibujando aunque pase sobre un panel.)
-    // Un toque que empezó sobre un panel (por ejemplo arrastrando un slider) sigue
-    // siendo del panel hasta que se levanta el lápiz, aunque se salga de él.
+    // Over a floating panel the pen is not for drawing: the event is ignored so Qt turns it
+    // into a mouse click and the button receives it.
+    // (If a stroke is already in progress, drawing continues even over a panel.)
+    // A touch that started on a panel (e.g. dragging a slider) belongs to the panel
+    // until the pen is lifted, even if it leaves the panel.
     const bool overPanel = childAt(event->position().toPoint()) != nullptr;
     if (m_tabletOnPanel || (m_drag == Drag::None && !m_tabletDown && overPanel)) {
         if (event->type() == QEvent::TabletPress)
@@ -1228,7 +1226,7 @@ void Canvas::tabletEvent(QTabletEvent* event) {
     default:
         break;
     }
-    event->accept();   // aceptado: Qt no genera además eventos de mouse
+    event->accept();   // accepted: Qt does not also generate mouse events
 }
 
 void Canvas::mousePressEvent(QMouseEvent* event) {
@@ -1326,20 +1324,20 @@ void Canvas::leaveEvent(QEvent* event) {
 }
 
 void Canvas::focusOutEvent(QFocusEvent* event) {
-    // Si se pierde el foco con espacio apretado nunca llega el "soltar".
+    // If focus is lost with Space held, the "release" never arrives.
     m_spaceHeld = false;
     updateCursor();
     QWidget::focusOutEvent(event);
 }
 
-// ---------------------------------------------------------------- acciones
+// ---------------------------------------------------------------- actions
 
 void Canvas::pasteImage(const QImage& source) {
-    commitFloating();   // si ya había una imagen flotando, se confirma antes
+    commitFloating();   // if an image was already floating, it is confirmed first
     m_floatImage = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 
-    // Entra en pantalla: como mucho el 80% de la vista, centrada. Se conserva la
-    // imagen original, así que al agrandarla después no se pierde calidad.
+    // Fits on screen: at most 80% of the view, centered. The original image is kept,
+    // so enlarging it later loses no quality.
     QSizeF size = m_floatImage.size();
     const QSizeF maxSize = QSizeF(this->size()) / m_zoom * 0.8;
     if (size.width() > maxSize.width() || size.height() > maxSize.height())
@@ -1368,23 +1366,23 @@ void Canvas::cancelFloating() {
     if (!m_floating)
         return;
     if (m_floatTarget)
-        m_doc->abortStroke();   // era una transformación: la capa vuelve a como estaba
+        m_doc->abortStroke();   // it was a transformation: the layer goes back to how it was
     clearFloating();
 }
 
-// ---- selección
+// ---- selection
 
 void Canvas::deselect() {
     if (m_doc->selection.isEmpty() || m_floating || m_drag != Drag::None)
         return;
     const QPainterPath before = m_doc->selection;
     m_doc->selection = QPainterPath();
-    m_doc->pushSelectionChange(before);   // se puede deshacer
+    m_doc->pushSelectionChange(before);   // can be undone
     update();
 }
 
-// Ctrl+A: selecciona todo lo que hay dibujado en la capa actual (para moverlo, borrarlo,
-// copiarlo…). No es lo mismo que Ctrl+T: eso transforma; esto solo selecciona.
+// Ctrl+A: selects everything drawn on the current layer (to move, delete or copy it).
+// Not the same as Ctrl+T: that transforms, this only selects.
 void Canvas::selectAll() {
     if (m_floating || m_drag != Drag::None)
         return;
@@ -1408,17 +1406,17 @@ QRect Canvas::selectionContentBounds(const Layer& layer) const {
     return m_doc->selection.boundingRect().toAlignedRect().intersected(Document::layerBounds(layer));
 }
 
-// Copia los píxeles de la capa que caen dentro de la selección. El borde se suaviza
-// usando la forma de la selección como máscara (DestinationIn).
+// Copies the layer pixels that fall inside the selection. The edge is softened
+// using the selection shape as a mask (DestinationIn).
 QImage Canvas::liftSelection(const Layer& layer, const QRect& bounds) const {
     QImage img(bounds.size(), QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::transparent);
     QPainter p(&img);
     for (const auto& [key, tile] : layer.tiles)
         p.drawImage(tileRect(key).topLeft() - bounds.topLeft(), tile);
-    // La máscara es una imagen con la selección dibujada en blanco (con bordes suaves).
-    // Hay que aplicarla sobre TODA la imagen: una operación de composición solo afecta
-    // lo que se dibuja, así que con un simple fillPath lo de afuera de la selección quedaría.
+    // The mask is an image with the selection drawn in white (soft edges). It must be applied
+    // over the WHOLE image: a composition mode only affects what is drawn, so a plain fillPath
+    // would leave everything outside the selection untouched.
     QImage mask(bounds.size(), QImage::Format_ARGB32_Premultiplied);
     mask.fill(Qt::transparent);
     {
@@ -1431,8 +1429,8 @@ QImage Canvas::liftSelection(const Layer& layer, const QRect& bounds) const {
     return img;
 }
 
-// Borra de la capa lo que está dentro de la selección. Hay que llamarlo con un
-// trazo de deshacer abierto (beginStroke): cada tile se guarda antes de tocarlo.
+// Erases what is inside the selection from the layer. Must be called with an undo stroke
+// open (beginStroke): each tile is saved before it is touched.
 void Canvas::eraseSelection(Layer& layer, const QRect& bounds) {
     const TileKey t0 = tileAt(bounds.topLeft());
     const TileKey t1 = tileAt(bounds.bottomRight());
@@ -1458,13 +1456,13 @@ QImage Canvas::copySelection() {
     return bounds.isNull() ? QImage() : liftSelection(layer, bounds);
 }
 
-// Espeja lo seleccionado (o toda la capa si no hay selección) en su lugar. Reusa la
-// transformación libre: se levanta, se da vuelta la imagen y se confirma, en un solo paso de deshacer.
+// Mirrors the selection (or the whole layer if there is none) in place. Reuses free transform:
+// lift, flip the image and confirm, in a single undo step.
 void Canvas::flipFloating(bool horizontal) {
     if (!m_floating || m_drag != Drag::None)
         return;
     m_floatImage = m_floatImage.mirrored(horizontal, !horizontal);
-    m_floatAngle = -m_floatAngle;   // un espejo en pantalla invierte también el giro
+    m_floatAngle = -m_floatAngle;   // a mirror on screen also reverses the rotation
     if (!m_floatSelection.isEmpty()) {
         const QPointF c = m_floatOrigRect.center();
         QTransform flip;
@@ -1481,7 +1479,7 @@ void Canvas::flipSelection(bool horizontal) {
         return;
     transformLayer();
     if (!m_floating)
-        return;   // no había nada
+        return;   // nothing there
     m_floatImage = m_floatImage.mirrored(horizontal, !horizontal);
     if (!m_floatSelection.isEmpty()) {
         const QPointF c = m_floatOrigRect.center();
@@ -1489,7 +1487,7 @@ void Canvas::flipSelection(bool horizontal) {
         flip.translate(c.x(), c.y());
         flip.scale(horizontal ? -1 : 1, horizontal ? 1 : -1);
         flip.translate(-c.x(), -c.y());
-        m_floatSelection = flip.map(m_floatSelection);   // la selección se espeja junto con los píxeles
+        m_floatSelection = flip.map(m_floatSelection);   // the selection is mirrored together with the pixels
     }
     commitFloating();
 }
@@ -1507,10 +1505,10 @@ void Canvas::deleteSelection() {
     update();
 }
 
-// Ctrl+T: levanta el contenido de la capa actual como imagen flotante: solo lo que
-// está dentro de la selección, o todo si no hay selección.
-// Mientras flota, ese contenido ya no está en la capa y el trazo de deshacer sigue
-// abierto: al confirmar se vuelve a pintar en la misma capa y todo cuenta como UN paso.
+// Ctrl+T: lifts the current layer's content as a floating image: only what is inside the
+// selection, or everything if there is none.
+// While it floats that content is no longer on the layer and the undo stroke stays open:
+// on confirm it is painted back onto the same layer and counts as ONE step.
 void Canvas::transformLayer() {
     if (m_floating || m_drag != Drag::None || layerLocked())
         return;
@@ -1518,7 +1516,7 @@ void Canvas::transformLayer() {
     const bool partial = !m_doc->selection.isEmpty();
     const QRect bounds = partial ? selectionContentBounds(*layer) : Document::layerBounds(*layer);
     if (bounds.isNull())
-        return;   // no hay nada que transformar
+        return;   // nothing to transform
 
     QImage img;
     if (partial) {
@@ -1534,10 +1532,10 @@ void Canvas::transformLayer() {
     m_doc->beginStroke();
     if (partial) {
         eraseSelection(*layer, bounds);
-        m_floatSelection = m_doc->selection;   // la selección acompaña a la transformación
+        m_floatSelection = m_doc->selection;   // the selection travels with the transformation
     } else {
         for (const auto& entry : layer->tiles)
-            m_doc->touchTile(entry.first);   // guarda el original de cada tile
+            m_doc->touchTile(entry.first);   // saves each tile's original
         layer->tiles.clear();
     }
 
@@ -1550,8 +1548,8 @@ void Canvas::transformLayer() {
     update();
 }
 
-// Pasa la imagen flotante a píxeles: en una capa nueva si venía del portapapeles, o
-// de vuelta en su capa si se estaba transformando.
+// Turns the floating image into pixels: on a new layer if it came from the clipboard, or
+// back onto its layer if it was being transformed.
 void Canvas::commitFloating() {
     if (!m_floating)
         return;
@@ -1564,7 +1562,7 @@ void Canvas::commitFloating() {
             ? m_floatImage
             : m_floatImage.scaled(target.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     } else {
-        // Girada: se dibuja sobre una imagen del tamaño del rectángulo que la contiene.
+        // Rotated: drawn onto an image the size of the rectangle that contains it.
         const QPointF c = m_floatRect.center();
         const QRectF local(-m_floatRect.width() / 2, -m_floatRect.height() / 2, m_floatRect.width(), m_floatRect.height());
         QTransform rot;
@@ -1579,7 +1577,7 @@ void Canvas::commitFloating() {
         p.rotate(m_floatAngle);
         p.drawImage(local, m_floatImage);
     }
-    // Si se transformaba una selección, la selección se mueve/escala/gira igual que la imagen.
+    // If a selection was being transformed, it moves/scales/rotates like the image.
     QPainterPath movedSelection;
     if (!m_floatSelection.isEmpty()) {
         QTransform tr;
@@ -1593,10 +1591,10 @@ void Canvas::commitFloating() {
     clearFloating();
     const QPainterPath selectionBefore = m_doc->selection;
     if (!movedSelection.isEmpty())
-        m_doc->selection = movedSelection;   // limpia el estado flotante (y avisa a la interfaz)
+        m_doc->selection = movedSelection;   // this clears the floating state (and notifies the UI)
 
     if (!layer) {
-        m_doc->addLayer(T("Image"), false);   // pegar se deshace de a un paso: quita los píxeles
+        m_doc->addLayer(T("Image"), false);   // pasting undoes in one step: it removes the pixels
         m_doc->beginStroke();
         layer = m_doc->layers[m_doc->current];
     }
@@ -1617,7 +1615,7 @@ void Canvas::commitFloating() {
 
 void Canvas::undo() {
     if (m_drag == Drag::None && !m_floating && m_doc->undo()) {
-        emit layersChanged();   // por si se deshizo agregar/borrar una capa
+        emit layersChanged();   // in case adding/removing a layer was undone
         update();
     }
 }
@@ -1636,8 +1634,8 @@ void Canvas::exportPng(const QString& path) {
     m_doc->render(bounds.adjusted(-20, -20, 20, 20), m_paper).save(path, "PNG");
 }
 
-// PDF de una sola página, del tamaño de lo dibujado (más un margen), con el fondo liso del tema.
-// Cada píxel del lienzo es 1/96 de pulgada: 100% de zoom se ve del mismo tamaño que en pantalla.
+// Single-page PDF the size of the drawing (plus a margin), with the theme's plain background.
+// Each canvas pixel is 1/96 inch: at 100% zoom it looks the same size as on screen.
 bool Canvas::exportPdf(const QString& path) {
     const QRect bounds = m_doc->bounds();
     if (bounds.isNull())

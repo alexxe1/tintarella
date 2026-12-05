@@ -97,7 +97,7 @@ Each layer is a sparse map of 256×256 tiles, created only where you draw, which
 
 - Move a selection's outline without its pixels
 - OpenGL rendering and HiDPI support
-- Ready-to-run builds for Windows, macOS and Linux on the Releases page, for version 1.0.0
+- Builds for more platforms (the Releases page ships Linux, Windows and macOS packages)
 
 Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 

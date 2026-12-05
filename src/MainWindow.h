@@ -19,8 +19,8 @@ class QListWidget;
 class LayerDelegate;
 class ColorPicker;
 
-// Botón de color. El color activo (el que se usa para dibujar y el que
-// reemplaza el cuentagotas) se ve grande y el otro chico; sin marco ni fondo.
+// Color button. The active color (the one used to draw and the one the eyedropper replaces)
+// is shown big and the other small; no frame or background.
 class SwatchButton : public QToolButton {
 public:
     using QToolButton::QToolButton;
@@ -42,8 +42,8 @@ private:
     bool m_active = false;
 };
 
-// Botón de herramienta. Si la herramienta tiene opciones (pincel, goma, cubeta, formas) dibuja un
-// triangulito arriba a la izquierda: avisa que volver a tocarlo despliega el panel.
+// Tool button. Tools with options (brush, eraser, fill, shapes) get a small triangle at the top left:
+// tapping the button again opens the options panel.
 class ToolButton : public QToolButton {
 public:
     using QToolButton::QToolButton;
@@ -98,42 +98,42 @@ private:
     bool saveDocument();
     bool saveDocumentAs();
     bool writeTo(const QString& path);
-    bool maybeSave();          // pregunta qué hacer con los cambios sin guardar; false = cancelar
+    bool maybeSave();          // asks what to do with unsaved changes; false = cancel
     void updateTitle();
     void exportPng();
     void exportPdf();
 
-    QPointer<ColorPicker> m_colorPicker;   // selector de color (abierto o no)
-    QPointer<QFrame> m_toolPopup;   // opciones de pincel/goma (se borra sola si se destruye)
+    QPointer<ColorPicker> m_colorPicker;
+    QPointer<QFrame> m_toolPopup;   // brush/eraser/fill/shapes options (cleared automatically if destroyed)
     Tool m_popupTool = Tool::Brush;
     Document m_doc;
-    QString m_path;                          // archivo actual (vacío = todavía sin guardar)
-    unsigned long long m_savedRevision = 0;  // revisión del documento al guardar
+    QString m_path;                          // current file (empty = never saved)
+    unsigned long long m_savedRevision = 0;  // document revision at the last save
     Canvas* m_canvas = nullptr;
 
     QFrame* m_colorsPanel = nullptr;
     QFrame* m_toolsPanel = nullptr;
-    QFrame* m_mirrorPanel = nullptr;   // botones del modo espejo
+    QFrame* m_mirrorPanel = nullptr;   // mirror mode buttons
     QFrame* m_layersButtonPanel = nullptr;
     QFrame* m_layersPanel = nullptr;
-    QFrame* m_floatPanel = nullptr;   // ✓ / ✕ mientras hay una imagen flotante
+    QFrame* m_floatPanel = nullptr;   // check / cross while an image is floating
     QWidget* m_zoomPanel = nullptr;
     QLabel* m_zoomLabel = nullptr;
-    QLabel* m_toast = nullptr;        // aviso corto sobre el lienzo
+    QLabel* m_toast = nullptr;        // short notice over the canvas
     QTimer* m_toastTimer = nullptr;
 
     SwatchButton* m_swatches[2] = {nullptr, nullptr};
-    QColor m_colors[2] = {QColor(30, 30, 30), Qt::white};   // principal, secundario
-    int m_active = 0;                                        // cuál de los dos está en uso
+    QColor m_colors[2] = {QColor(30, 30, 30), Qt::white};   // primary, secondary
+    int m_active = 0;                                        // which of the two is in use
 
     Theme m_theme = lightTheme();
     ThemeMode m_mode = ThemeMode::System;
     bool m_systemDark = false;
-    std::vector<std::pair<QPointer<QToolButton>, QString>> m_icons;   // para recolorearlos al cambiar de tema
+    std::vector<std::pair<QPointer<QToolButton>, QString>> m_icons;   // to recolor them when the theme changes
     LayerDelegate* m_layerDelegate = nullptr;
 
     std::map<Tool, QToolButton*> m_toolButtons;
     QListWidget* m_layerList = nullptr;
     bool m_refreshingLayers = false;
-    unsigned long long m_thumbRevision = ~0ull;   // revisión con la que se dibujaron las miniaturas
+    unsigned long long m_thumbRevision = ~0ull;   // revision the thumbnails were drawn at
 };

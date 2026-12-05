@@ -16,9 +16,9 @@ namespace {
 
 constexpr std::size_t kMaxUndo = 200;
 constexpr quint32 kMagic = 0x544E5441;   // "TNTA"
-constexpr quint32 kFormatVersion = 2;   // v2 agrega "bloqueada" a cada capa
+constexpr quint32 kFormatVersion = 2;   // v2 adds "locked" to each layer
 
-// Rectángulo (en coordenadas del tile) que contiene píxeles no transparentes.
+// Rectangle (in tile coordinates) that contains non-transparent pixels.
 QRect opaqueBounds(const QImage& img) {
     int minX = img.width(), minY = img.height(), maxX = -1, maxY = -1;
     for (int y = 0; y < img.height(); ++y) {
@@ -47,7 +47,7 @@ QImage& Layer::tileOrCreate(TileKey k) {
         return it->second;
     QImage img(kTileSize, kTileSize, QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::transparent);
-    // unordered_map no invalida referencias al crecer: es seguro devolverla.
+    // unordered_map does not invalidate references when it grows: returning one is safe.
     return tiles.emplace(k, std::move(img)).first->second;
 }
 
@@ -69,8 +69,8 @@ void Document::clear() {
 int Document::addLayer(const QString& name, bool undoable) {
     auto layer = std::make_shared<Layer>();
     layer->name = name;
-    // Nombre automático: el número más bajo que no esté en uso (Capa 1, Capa 2…).
-    // Así, al borrar una capa su número se reutiliza en vez de seguir de largo.
+    // Automatic name: the lowest number not in use (Layer 1, Layer 2...).
+    // This way deleting a layer frees its number instead of always counting up.
     for (int n = 1; layer->name.isEmpty(); ++n) {
         const QString candidate = T("Layer %1").arg(n);
         const bool used = std::any_of(layers.begin(), layers.end(),
@@ -96,7 +96,7 @@ void Document::removeLayer(int index) {
     if (layers.size() <= 1 || index < 0 || index >= static_cast<int>(layers.size()))
         return;
     UndoStep step;
-    step.held = layers[index];   // se conserva la capa entera para poder traerla de vuelta
+    step.held = layers[index];   // the whole layer is kept so it can be brought back
     step.index = index;
     m_undo.push_back(std::move(step));
     m_redo.clear();
@@ -109,7 +109,7 @@ void Document::removeLayer(int index) {
 int Document::duplicateLayer(int index) {
     if (index < 0 || index >= static_cast<int>(layers.size()))
         return -1;
-    auto copy = std::make_shared<Layer>(*layers[index]);   // los tiles se copian (QImage se separa al modificarse)
+    auto copy = std::make_shared<Layer>(*layers[index]);   // tiles are copied (QImage detaches when modified)
     copy->name = T("%1 copy").arg(layers[index]->name);
     copy->locked = false;
     UndoStep step;
@@ -149,7 +149,7 @@ bool Document::mergeLayers(std::vector<int> indices) {
     const int group = ++m_groupCounter;
     const std::shared_ptr<Layer> target = layers[indices.front()];
 
-    // 1) Se dibuja el contenido de las demás sobre la más baja (guardando antes cada tile para deshacer).
+    // 1) Draw the content of the other layers onto the lowest one (saving each tile first for undo).
     UndoStep tiles;
     tiles.layer = target;
     tiles.group = group;
@@ -170,7 +170,7 @@ bool Document::mergeLayers(std::vector<int> indices) {
     if (!tiles.tiles.empty())
         m_undo.push_back(std::move(tiles));
 
-    // 2) Se sacan las demás, de arriba hacia abajo (así Deshacer las devuelve en su lugar).
+    // 2) Remove the others, from top to bottom (so Undo puts them back in place).
     for (size_t n = indices.size() - 1; n >= 1; --n) {
         UndoStep removal;
         removal.held = layers[indices[n]];
@@ -205,7 +205,7 @@ QColor Document::sampleColor(QPoint p, const QColor& paper) const {
         const QImage* tile = layer->tile(key);
         if (!tile)
             continue;
-        // Los tiles están premultiplicados: color "encima" = src + dst * (1 - alfa)
+        // Tiles are premultiplied: color "on top" = src + dst * (1 - alpha)
         const QRgb px = reinterpret_cast<const QRgb*>(tile->constScanLine(local.y()))[local.x()];
         const double op = layer->opacity;
         const double a = qAlpha(px) / 255.0 * op;
@@ -278,7 +278,7 @@ void Document::endStroke(const QPainterPath* selectionBefore) {
 
 void Document::abortStroke() {
     if (m_pending) {
-        swapStep(*m_pending);   // devuelve a la capa las copias guardadas
+        swapStep(*m_pending);   // puts the saved copies back into the layer
         m_pending.reset();
     }
 }
@@ -311,7 +311,7 @@ bool Document::applyStep(UndoStep& step) {
     if (!step.held) {
         const bool ok = swapStep(step);
         if (ok && step.hasSel)
-            std::swap(selection, step.sel);   // la selección vuelve junto con los píxeles
+            std::swap(selection, step.sel);   // the selection comes back together with the pixels
         return ok;
     }
 
@@ -359,14 +359,14 @@ bool Document::undo() {
             const bool selectionOnly = step.isSelection;
             const int group = step.group;
             m_redo.push_back(std::move(step));
-            while (group != 0 && !m_undo.empty() && m_undo.back().group == group) {   // el resto del grupo
+            while (group != 0 && !m_undo.empty() && m_undo.back().group == group) {   // the rest of the group
                 UndoStep rest = std::move(m_undo.back());
                 m_undo.pop_back();
                 applyStep(rest);
                 m_redo.push_back(std::move(rest));
             }
             if (!selectionOnly)
-                markChanged();   // cambiar la selección no es una modificación del documento
+                markChanged();   // changing the selection is not a modification of the document
             return true;
         }
     }
@@ -395,13 +395,13 @@ bool Document::redo() {
     return false;
 }
 
-// ---------------------------------------------------------------- guardar y abrir
+// ---------------------------------------------------------------- save and open
 //
-// Formato .tnt (QDataStream, Qt 6.0):
-//   magic, versión, cantidad de capas, capa actual
-//   por capa: nombre, visible, opacidad, cantidad de tiles,
-//             y por tile: x, y, imagen PNG de 256x256
-// Solo se guardan los tiles que tienen algo dibujado.
+// .tnt format (QDataStream, Qt 6.0):
+//   magic, version, layer count, current layer
+//   per layer: name, visible, opacity, locked (v2+), tile count,
+//              and per tile: x, y, 256x256 PNG image
+// Only tiles with something drawn are saved.
 
 bool Document::save(const QString& path, QString* error) const {
     auto fail = [error](const QString& why) {
@@ -410,8 +410,8 @@ bool Document::save(const QString& path, QString* error) const {
         return false;
     };
 
-    // QSaveFile escribe a un archivo temporal y recién al final reemplaza el
-    // original: si algo falla a mitad de camino, el archivo viejo queda intacto.
+    // QSaveFile writes to a temporary file and only replaces the original at the end:
+    // if anything fails halfway, the old file stays intact.
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly))
         return fail(file.errorString());
@@ -423,7 +423,7 @@ bool Document::save(const QString& path, QString* error) const {
         std::vector<std::pair<TileKey, QByteArray>> encoded;
         for (const auto& [key, img] : layer->tiles) {
             if (opaqueBounds(img).isNull())
-                continue;   // tile borrado con la goma: no hace falta guardarlo
+                continue;   // tile erased with the eraser: no need to save it
             QByteArray png;
             QBuffer buffer(&png);
             buffer.open(QIODevice::WriteOnly);
@@ -465,7 +465,7 @@ bool Document::load(const QString& path, QString* error) {
     if (layerCount < 1 || layerCount > 10000)
         return fail(T("The file is damaged."));
 
-    // Se lee todo a una lista aparte: si falla, el documento actual no se toca.
+    // Everything is read into a separate list: if it fails, the current document is untouched.
     std::vector<std::shared_ptr<Layer>> loaded;
     for (qint32 i = 0; i < layerCount; ++i) {
         auto layer = std::make_shared<Layer>();

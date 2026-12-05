@@ -97,7 +97,7 @@ Cada capa es un mapa disperso de tiles de 256×256 que solo se crean donde dibuj
 
 - Mover el contorno de una selección sin sus píxeles
 - Render con OpenGL y soporte HiDPI
-- Ejecutables listos para Windows, macOS y Linux en la página de Releases, para la versión 1.0.0
+- Ejecutables para más plataformas (la página de Releases trae paquetes para Linux, Windows y macOS)
 
 Se aceptan reportes de errores y pull requests. Ver [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -10,17 +10,15 @@
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
-    // Se mira la paleta del sistema ANTES de imponer la nuestra, para saber si
-    // el modo "Sistema" tiene que ser claro u oscuro.
+    // Read the system palette BEFORE imposing ours, to know whether the "System" theme is light or dark.
     const bool systemDark = QApplication::palette().color(QPalette::Window).lightness() < 128;
     QApplication::setOrganizationName(QStringLiteral("Tintarella"));
     QApplication::setApplicationName(QStringLiteral("Tintarella"));
-    QApplication::setDesktopFileName(QStringLiteral("tintarella"));   // enlaza la ventana con el .desktop (ícono en el dock)
+    QApplication::setDesktopFileName(QStringLiteral("tintarella"));   // links the window to the .desktop file (dock icon)
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/app.svg")));
-    QApplication::setStyle(QStringLiteral("Fusion"));   // respeta bien las paletas propias
+    QApplication::setStyle(QStringLiteral("Fusion"));   // Fusion respects custom palettes well
 
-    // Idioma: inglés por defecto. También se carga la traducción de Qt (botones
-    // estándar de los diálogos), si está instalada en el sistema.
+    // Language: English by default. Qt's own translation (standard dialog buttons) is also loaded, if installed.
     const QString language = QSettings().value(QStringLiteral("language"), QStringLiteral("en")).toString();
     i18n::setLanguage(language);
     QTranslator qtTranslator;

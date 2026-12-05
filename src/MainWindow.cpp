@@ -41,11 +41,11 @@ using i18n::T;
 
 namespace {
 
-constexpr int kButtonSize = 52;   // grandes, para acertarles con el lápiz
+constexpr int kButtonSize = 52;   // big, easy to hit with the pen
 constexpr int kIconSize = 30;
 constexpr int kMargin = 12;
 
-// Plantilla de la hoja de estilo: los @nombres@ se reemplazan por los colores del tema.
+// Stylesheet template: the @names@ are replaced with the theme colors.
 const char* kStyleTemplate = R"(
 QFrame#panel { background: @panel@; border: 2px solid @border@; border-radius: 14px; }
 QFrame#panel QLabel { color: @ink@; background: transparent; border: none; font-size: 15px; }
@@ -80,7 +80,7 @@ QString styleSheetFor(const Theme& t) {
     return s;
 }
 
-// Paleta para menús, diálogos y todo lo que no tiene estilo propio.
+// Palette for menus, dialogs and everything without its own style.
 QPalette paletteFor(const Theme& t) {
     QPalette p(t.panel, t.window);
     p.setColor(QPalette::Window, t.window);
@@ -101,7 +101,7 @@ QPalette paletteFor(const Theme& t) {
     return p;
 }
 
-// Los íconos son SVG negros (#222): se les cambia el color según el tema.
+// Icons are black SVGs (#222): they are recolored to match the theme.
 QIcon themedIcon(const QString& name, const QColor& color) {
     QFile file(QStringLiteral(":/icons/%1.svg").arg(name));
     if (!file.open(QIODevice::ReadOnly))
@@ -109,7 +109,7 @@ QIcon themedIcon(const QString& name, const QColor& color) {
     QByteArray svg = file.readAll();
     svg.replace("#222", color.name().toLatin1());
     QSvgRenderer renderer(svg);
-    QPixmap pixmap(kIconSize * 2, kIconSize * 2);   // al doble para que se vea nítido en pantallas HiDPI
+    QPixmap pixmap(kIconSize * 2, kIconSize * 2);   // double size so it looks sharp on HiDPI screens
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     renderer.render(&painter);
@@ -118,15 +118,15 @@ QIcon themedIcon(const QString& name, const QColor& color) {
     return QIcon(pixmap);
 }
 
-// Las herramientas con opciones muestran un triangulito y abren un panel al tocarlas de nuevo.
+// Tools with options show a small triangle and open a panel when tapped again.
 bool toolHasOptions(Tool tool) {
     return tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::Fill || tool == Tool::Shapes;
 }
 
 } // namespace
 
-// Dibuja cada fila de la lista de capas: ojo (visible / oculta) + nombre.
-// La visibilidad se guarda en Qt::UserRole; tocar el ojo la alterna.
+// Draws each row of the layer list: eye (visible / hidden) + name.
+// Visibility is stored in Qt::UserRole; tapping the eye toggles it.
 class LayerDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -186,9 +186,9 @@ public:
             if (eyeRect(row).contains(me->position().toPoint())) {
                 if (event->type() == QEvent::MouseButtonRelease)
                     model->setData(index, !index.data(Qt::UserRole).toBool(), Qt::UserRole);
-                return true;   // sobre el ojo no se renombra ni se selecciona
+                return true;   // over the eye: no renaming or selecting
             }
-            if (lockRect(row).contains(me->position().toPoint())) {   // el candado alterna "bloqueada"
+            if (lockRect(row).contains(me->position().toPoint())) {   // the lock toggles "locked"
                 if (event->type() == QEvent::MouseButtonRelease)
                     model->setData(index, !index.data(Qt::UserRole + 1).toBool(), Qt::UserRole + 1);
                 return true;
@@ -226,20 +226,20 @@ void ToolButton::paintEvent(QPaintEvent* event) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
     p.setBrush(palette().buttonText());
-    p.drawPolygon(QPolygonF({{8, 7}, {18, 7}, {13, 13}}));   // ▼ chiquito, arriba a la izquierda
+    p.drawPolygon(QPolygonF({{8, 7}, {18, 7}, {13, 13}}));   // tiny ▼, top left
 }
 
 void SwatchButton::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
 
-    // El color activo crece y el otro se achica. No hay marco ni fondo.
+    // The active color grows and the other shrinks. No frame or background.
     const double size = m_active ? 42.0 : 26.0;
     const QRectF r(QPointF((width() - size) / 2.0, (height() - size) / 2.0), QSizeF(size, size));
     p.setPen(Qt::NoPen);
     p.setBrush(m_color);
-    // Un color casi igual al del panel (el blanco, por ejemplo) se perdería:
-    // solo en ese caso se le dibuja un filo fino.
+    // A color almost equal to the panel's (white, for example) would get lost:
+    // only then is a thin outline drawn.
     if (std::abs(m_color.lightnessF() - m_panel.lightnessF()) < 0.2) {
         QColor edge = m_edge;
         edge.setAlpha(110);
@@ -261,7 +261,7 @@ MainWindow::MainWindow(bool systemDark) {
     setCentralWidget(m_canvas);
     m_canvas->installEventFilter(this);
 
-    // Preferencias guardadas de las herramientas (si no hay, los valores por defecto).
+    // Saved tool preferences (defaults if there are none).
     {
         QSettings s;
         m_canvas->setBrushSize(s.value(QStringLiteral("brush/size"), defaults::brushSize).toInt());
@@ -291,7 +291,7 @@ MainWindow::MainWindow(bool systemDark) {
     connect(m_canvas, &Canvas::layersChanged, this, &MainWindow::refreshLayers);
     connect(m_canvas, &Canvas::message, this, &MainWindow::showToast);
     connect(m_canvas, &Canvas::colorPicked, this, [this](const QColor& color) {
-        m_colors[m_active] = color;   // el cuentagotas reemplaza el color activo
+        m_colors[m_active] = color;   // the eyedropper replaces the active color
         if (m_colorPicker)
             m_colorPicker->setColor(color);
         refreshSwatches();
@@ -316,7 +316,7 @@ MainWindow::MainWindow(bool systemDark) {
     updateTitle();
 }
 
-// ---------------------------------------------------------------- menús y atajos
+// ---------------------------------------------------------------- menus and shortcuts
 
 void MainWindow::buildMenus() {
     QMenu* file = menuBar()->addMenu(T("&File"));
@@ -400,13 +400,13 @@ void MainWindow::buildMenus() {
     QMenu* about = menuBar()->addMenu(T("&About"));
     about->addAction(T("About Tintarella"), this, [this] {
         QMessageBox::about(this, QStringLiteral("Tintarella"),
-            QStringLiteral("<b>Tintarella 0.1</b><br>%1<br><br>%2<br>%3")
+            QStringLiteral("<b>Tintarella 1.0.0</b><br>%1<br><br>%2<br>%3")
                 .arg(T("Raster notebook for graphics tablets."),
                      T("Space: pan · Ctrl+Space: zoom · Shift: straight line"),
                      T("B: brush · E: eraser · G: fill · U: shapes · I: eyedropper · H: hand · M: select · L: lasso · W: wand · X: toggle active color")));
     });
 
-    // Atajos de herramientas, activos en toda la ventana.
+    // Tool shortcuts, active across the whole window.
     auto shortcut = [this](const char* keys, auto fn) {
         auto* a = new QAction(this);
         a->setShortcut(QKeySequence(QString::fromLatin1(keys)));
@@ -425,12 +425,12 @@ void MainWindow::buildMenus() {
     shortcut("X", [this] { setActiveColor(1 - m_active); });
 }
 
-// ---------------------------------------------------------------- paneles flotantes
+// ---------------------------------------------------------------- floating panels
 
 QFrame* MainWindow::makePanel() {
     auto* panel = new QFrame(m_canvas);
     panel->setObjectName(QStringLiteral("panel"));
-    panel->setAttribute(Qt::WA_NoMousePropagation);   // un clic en el panel no dibuja en el lienzo
+    panel->setAttribute(Qt::WA_NoMousePropagation);   // a click on the panel does not draw on the canvas
     auto* layout = new QHBoxLayout(panel);
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(6);
@@ -444,7 +444,7 @@ QToolButton* MainWindow::makeButton(const QString& icon, const QString& tip, QWi
     b->setIconSize(QSize(kIconSize, kIconSize));
     b->setFixedSize(kButtonSize, kButtonSize);
     b->setToolTip(tip);
-    b->setFocusPolicy(Qt::NoFocus);   // el foco queda en el lienzo (para Espacio)
+    b->setFocusPolicy(Qt::NoFocus);   // focus stays on the canvas (for Space)
     parent->layout()->addWidget(b);
     return b;
 }
@@ -458,7 +458,7 @@ void MainWindow::addToolButton(QWidget* panel, const QString& icon, const QStrin
     b->setChecked(m_canvas->tool() == tool);
     m_toolButtons[tool] = b;
     connect(b, &QToolButton::clicked, this, [this, b, tool] {
-        // Tocar la herramienta que ya está activa abre sus opciones.
+        // Tapping the already active tool opens its options.
         if (m_canvas->tool() == tool && toolHasOptions(tool))
             showToolPopup(tool, b);
         else
@@ -477,7 +477,7 @@ void MainWindow::showToast(const QString& text) {
 }
 
 void MainWindow::buildOverlays() {
-    // Colores
+    // Colors
     m_colorsPanel = makePanel();
     for (int i = 0; i < 2; ++i) {
         m_swatches[i] = new SwatchButton(m_colorsPanel);
@@ -489,13 +489,13 @@ void MainWindow::buildOverlays() {
         m_colorsPanel->layout()->addWidget(m_swatches[i]);
         connect(m_swatches[i], &QToolButton::clicked, this, [this, i] {
             if (m_active == i)
-                chooseColor();      // ya estaba activo: abre el selector
+                chooseColor();      // already active: opens the picker
             else
-                setActiveColor(i);  // primero se activa
+                setActiveColor(i);  // activate it first
         });
     }
 
-    // Modo espejo: dos botones que se activan por separado (los dos juntos = simetría en los dos ejes)
+    // Mirror mode: two buttons toggled independently (both together = symmetry on both axes)
     m_mirrorPanel = makePanel();
     QToolButton* mirrorV = makeButton(QStringLiteral("mirror-v"), T("Mirror across a vertical axis (drag the axis to move it)"), m_mirrorPanel);
     QToolButton* mirrorH = makeButton(QStringLiteral("mirror-h"), T("Mirror across a horizontal axis (drag the axis to move it)"), m_mirrorPanel);
@@ -505,7 +505,7 @@ void MainWindow::buildOverlays() {
     connect(mirrorV, &QToolButton::toggled, this, updateMirror);
     connect(mirrorH, &QToolButton::toggled, this, updateMirror);
 
-    // Herramientas
+    // Tools
     m_toolsPanel = makePanel();
     addToolButton(m_toolsPanel, QStringLiteral("select"), T("Rectangle select (M)"), Tool::Select);
     addToolButton(m_toolsPanel, QStringLiteral("brush"), T("Brush (B)"), Tool::Brush);
@@ -517,7 +517,7 @@ void MainWindow::buildOverlays() {
     addToolButton(m_toolsPanel, QStringLiteral("wand"), T("Magic wand (W)"), Tool::Wand);
     addToolButton(m_toolsPanel, QStringLiteral("hand"), T("Hand (H or hold Space)"), Tool::Hand);
 
-    // Botón de capas + panel desplegable
+    // Layers button + drop-down panel
     m_layersButtonPanel = makePanel();
     QToolButton* layersButton = makeButton(QStringLiteral("layers"), T("Layers"), m_layersButtonPanel);
     layersButton->setCheckable(true);
@@ -532,16 +532,16 @@ void MainWindow::buildOverlays() {
     m_layerList = new QListWidget(m_layersPanel);
     m_layerDelegate = new LayerDelegate(m_layerList);
     m_layerList->setItemDelegate(m_layerDelegate);
-    m_layerList->setSelectionMode(QAbstractItemView::ExtendedSelection);   // Ctrl/Shift + clic para elegir varias
-    // Arrastrar una fila la cambia de lugar (arriba en la lista = arriba en el dibujo).
+    m_layerList->setSelectionMode(QAbstractItemView::ExtendedSelection);   // Ctrl/Shift + click to pick several
+    // Dragging a row moves it (higher in the list = higher in the drawing).
     m_layerList->setDragDropMode(QAbstractItemView::InternalMove);
     m_layerList->setDefaultDropAction(Qt::MoveAction);
     m_layerList->setDragEnabled(true);
-    m_layerList->setMouseTracking(true);   // para resaltar la fila bajo el puntero
+    m_layerList->setMouseTracking(true);   // to highlight the row under the pointer
     m_layerList->setToolTip(T("Double-click to rename · eye = show or hide"));
     layersLayout->addWidget(title);
     layersLayout->addWidget(m_layerList);
-    // Una sola fila abajo: + − a la izquierda (pegados) y duplicar / unir a la derecha.
+    // A single row at the bottom: + − on the left (joined) and duplicate / merge on the right.
     auto* layerButtons = new QWidget(m_layersPanel);
     auto* buttonsRow = new QHBoxLayout(layerButtons);
     buttonsRow->setContentsMargins(0, 0, 0, 0);
@@ -551,7 +551,7 @@ void MainWindow::buildOverlays() {
     leftLayout->setSpacing(0);
     QToolButton* addLayer = makeButton(QStringLiteral("plus"), T("New layer"), leftGroup);
     QToolButton* removeLayer = makeButton(QStringLiteral("minus"), T("Delete layer"), leftGroup);
-    addLayer->setObjectName(QStringLiteral("joinLeft"));    // dos botones pegados, como uno solo
+    addLayer->setObjectName(QStringLiteral("joinLeft"));    // two joined buttons, looking like one
     removeLayer->setObjectName(QStringLiteral("joinRight"));
     auto* rightGroup = new QWidget(layerButtons);
     auto* rightLayout = new QHBoxLayout(rightGroup);
@@ -575,11 +575,11 @@ void MainWindow::buildOverlays() {
             [this](const QModelIndex&, int start, int, const QModelIndex&, int destRow) {
         if (m_refreshingLayers)
             return;
-        // destRow cuenta las filas antes de sacar la arrastrada: si baja, queda una menos.
+        // destRow counts rows before the dragged one is removed: moving down leaves one less.
         const int finalRow = destRow > start ? destRow - 1 : destRow;
         m_canvas->commitFloating();
         m_doc.moveLayer(layerIndexForRow(start), layerIndexForRow(finalRow));
-        QTimer::singleShot(0, this, [this] {   // se rearma la lista cuando termina el arrastre
+        QTimer::singleShot(0, this, [this] {   // the list is rebuilt once the drag ends
             refreshLayers();
             m_canvas->update();
         });
@@ -595,7 +595,7 @@ void MainWindow::buildOverlays() {
         std::vector<int> picked;
         for (const QModelIndex& idx : m_layerList->selectionModel()->selectedRows())
             picked.push_back(layerIndexForRow(idx.row()));
-        if (picked.size() < 2)   // sin varias elegidas: se une la actual con la de abajo
+        if (picked.size() < 2)   // without several picked: merges the current layer with the one below
             picked = {m_doc.current - 1, m_doc.current};
         for (int i : picked)
             if (i >= 0 && i < int(m_doc.layers.size()) && m_doc.layers[i]->locked) {
@@ -612,7 +612,7 @@ void MainWindow::buildOverlays() {
         refreshLayers();
     });
     connect(removeLayer, &QToolButton::clicked, this, [this] {
-        m_canvas->commitFloating();   // si se estaba transformando una capa, se confirma antes de borrar
+        m_canvas->commitFloating();   // if a layer was being transformed, it is confirmed before deleting
         if (m_doc.currentLayer().locked) {
             showToast(T("This layer is locked."));
             return;
@@ -637,7 +637,7 @@ void MainWindow::buildOverlays() {
         m_canvas->update();
     });
 
-    // Confirmar / cancelar la imagen pegada (el lápiz no tiene Enter ni Esc a mano)
+    // Confirm / cancel the pasted image (the pen has no Enter or Esc at hand)
     m_floatPanel = makePanel();
     QToolButton* flipH = makeButton(QStringLiteral("flip-h"), T("Flip horizontal"), m_floatPanel);
     QToolButton* flipV = makeButton(QStringLiteral("flip-v"), T("Flip vertical"), m_floatPanel);
@@ -649,7 +649,7 @@ void MainWindow::buildOverlays() {
     connect(discardButton, &QToolButton::clicked, m_canvas, &Canvas::cancelFloating);
     m_floatPanel->hide();
 
-    // Aviso corto (por ejemplo "esta zona no está cerrada")
+    // Short notice (for example "this area is not closed")
     m_toast = new QLabel(m_canvas);
     m_toast->setObjectName(QStringLiteral("toast"));
     m_toast->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -658,7 +658,7 @@ void MainWindow::buildOverlays() {
     m_toastTimer->setSingleShot(true);
     connect(m_toastTimer, &QTimer::timeout, m_toast, &QWidget::hide);
 
-    // Zoom (abajo a la izquierda)
+    // Zoom (bottom left)
     m_zoomPanel = new QWidget(m_canvas);
     m_zoomPanel->setAttribute(Qt::WA_NoMousePropagation);
     auto* zoomLayout = new QHBoxLayout(m_zoomPanel);
@@ -684,7 +684,7 @@ void MainWindow::layoutOverlays() {
     m_colorsPanel->move(kMargin, kMargin);
     m_toolsPanel->move((s.width() - m_toolsPanel->width()) / 2, kMargin);
     m_layersButtonPanel->move(s.width() - m_layersButtonPanel->width() - kMargin, kMargin);
-    m_mirrorPanel->move(m_layersButtonPanel->x() - m_mirrorPanel->width() - 10, kMargin);   // a la izquierda del botón de capas
+    m_mirrorPanel->move(m_layersButtonPanel->x() - m_mirrorPanel->width() - 10, kMargin);   // to the left of the layers button
     m_floatPanel->move((s.width() - m_floatPanel->width()) / 2, m_toolsPanel->geometry().bottom() + 14);
     m_zoomPanel->move(kMargin, s.height() - m_zoomPanel->height() - kMargin);
 
@@ -704,7 +704,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             break;
         case QEvent::MouseButtonPress:
         case QEvent::TabletPress: {
-            // Tocar el lienzo (fuera del panel de opciones) lo cierra.
+            // Tapping the canvas (outside the options panel) closes it.
             const QPoint pos = event->type() == QEvent::TabletPress
                 ? static_cast<QTabletEvent*>(event)->position().toPoint()
                 : static_cast<QMouseEvent*>(event)->position().toPoint();
@@ -727,20 +727,20 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     return QMainWindow::eventFilter(watched, event);
 }
 
-// ---------------------------------------------------------------- opciones de herramienta
+// ---------------------------------------------------------------- tool options
 
-// Panel de opciones debajo del botón. Es un widget hijo del lienzo (no un
-// Qt::Popup): así no captura el teclado ni el mouse de todo el sistema y se puede
-// usar Alt+Tab o sacar capturas con el panel abierto.
-// Se cierra al tocar de nuevo el botón, al tocar el lienzo, con Esc o al cambiar de herramienta.
+// Options panel below the button. It is a child widget of the canvas (not a
+// Qt::Popup): that way it does not grab the keyboard and mouse of the whole system, and
+// Alt+Tab or screenshots work with the panel open.
+// It closes when the button is tapped again, on tapping the canvas, with Esc or when the tool changes.
 void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
     const bool sameTool = m_toolPopup && m_popupTool == tool;
     closeToolPopup();
     closeColorPicker();
     if (sameTool)
-        return;   // tocar otra vez el mismo botón lo cierra
+        return;   // tapping the same button again closes it
 
-    std::erase_if(m_icons, [](const auto& entry) { return entry.first.isNull(); });   // íconos de paneles ya cerrados
+    std::erase_if(m_icons, [](const auto& entry) { return entry.first.isNull(); });   // icons of panels that are already closed
 
     auto* popup = new QFrame(m_canvas);
     popup->setObjectName(QStringLiteral("panel"));
@@ -751,8 +751,8 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
     grid->setVerticalSpacing(4);
 
     int row = 0;
-    std::vector<std::function<void()>> resets;   // lo que hace "Reset to defaults", una acción por opción
-    // `save` guarda la preferencia (QSettings) además de aplicarla al lienzo.
+    std::vector<std::function<void()>> resets;   // what "Reset to defaults" does, one action per option
+    // `save` stores the preference (QSettings) as well as applying it to the canvas.
     auto addSlider = [&](const QString& label, int min, int max, int value, int defaultValue,
                          const QString& suffix, auto onChange) {
         auto* name = new QLabel(label, popup);
@@ -760,11 +760,11 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
         slider->setRange(min, max);
         slider->setValue(value);
         slider->setMinimumWidth(240);
-        slider->setFocusPolicy(Qt::NoFocus);   // el foco queda en el lienzo (para Espacio, etc.)
+        slider->setFocusPolicy(Qt::NoFocus);   // focus stays on the canvas (for Space, etc.)
         auto* valueLabel = new QLabel(QString::number(value) + suffix, popup);
         valueLabel->setMinimumWidth(64);
         valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        // Las tres celdas de la fila se centran verticalmente: etiqueta, slider y valor quedan a la par.
+        // The three cells of the row are vertically centered: label, slider and value line up.
         grid->addWidget(name, row, 0, Qt::AlignVCenter);
         grid->addWidget(slider, row, 1, Qt::AlignVCenter);
         grid->addWidget(valueLabel, row, 2, Qt::AlignVCenter);
@@ -800,7 +800,7 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
                   [this, remember](int v) { m_canvas->setFillTolerance(v / 100.0); remember("fill/tolerance", v / 100.0); });
         break;
     case Tool::Shapes: {
-        // Fila de botones: Línea · Rectángulo · Elipse · Flecha | Relleno
+        // Button row: Line · Rectangle · Ellipse · Arrow | Filled
         auto* kinds = new QWidget(popup);
         auto* kindsLayout = new QHBoxLayout(kinds);
         kindsLayout->setContentsMargins(0, 0, 0, 0);
@@ -846,7 +846,7 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
         break;
     }
 
-    // "Reset to defaults": vuelve cada opción de este panel a su valor original (y lo guarda).
+    // "Reset to defaults": returns every option of this panel to its original value (and saves it).
     auto* reset = new QToolButton(popup);
     reset->setText(T("Reset to defaults"));
     reset->setMinimumHeight(48);
@@ -859,7 +859,7 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
     });
 
     popup->adjustSize();
-    // Debajo de la barra de herramientas (no del botón), con un margen para que no quede pegado.
+    // Below the toolbar (not the button), with a margin so it does not stick to it.
     const int gap = 14;
     QPoint pos(anchor->mapTo(m_canvas, QPoint(0, 0)).x(), m_toolsPanel->geometry().bottom() + gap);
     pos.setX(std::clamp(pos.x(), kMargin, std::max(kMargin, m_canvas->width() - popup->width() - kMargin)));
@@ -878,7 +878,7 @@ void MainWindow::closeToolPopup() {
     }
 }
 
-// ---------------------------------------------------------------- colores y capas
+// ---------------------------------------------------------------- colors and layers
 
 Theme MainWindow::resolveTheme() const {
     const bool dark = m_mode == ThemeMode::Dark || (m_mode == ThemeMode::System && m_systemDark);
@@ -892,10 +892,10 @@ void MainWindow::setThemeMode(ThemeMode mode) {
 }
 
 void MainWindow::applyTheme(const Theme& t) {
-    closeColorPicker();   // sus colores rápidos dependen del tema
-    // Si los colores de dibujo siguen siendo los de fábrica, pasan a los de fábrica
-    // del tema nuevo (así la tinta no queda negra sobre papel oscuro). Si el usuario
-    // eligió otros, no se tocan.
+    closeColorPicker();   // its quick colors depend on the theme
+    // If the drawing colors are still the factory ones, they switch to the new theme's
+    // factory colors (so ink does not stay black on dark paper). If the user
+    // picked others, they are left alone.
     if (m_colors[0] == m_theme.defaultInk)
         m_colors[0] = t.defaultInk;
     if (m_colors[1] == m_theme.defaultSecondary)
@@ -906,7 +906,7 @@ void MainWindow::applyTheme(const Theme& t) {
     setStyleSheet(styleSheetFor(t));
     m_canvas->setTheme(t);
     for (auto& [button, name] : m_icons)
-        if (button)   // los botones del panel de opciones pueden haberse destruido
+        if (button)   // the options panel buttons may have been destroyed
             button->setIcon(themedIcon(name, t.ink));
     m_layerDelegate->setTheme(t, themedIcon(QStringLiteral("eye"), t.ink),
                               themedIcon(QStringLiteral("eye-off"), t.muted),
@@ -922,19 +922,19 @@ void MainWindow::setActiveColor(int slot) {
     m_active = slot;
     m_canvas->setColor(m_colors[m_active]);
     if (m_colorPicker)
-        m_colorPicker->setColor(m_colors[m_active]);   // el selector sigue al color que quedó activo
+        m_colorPicker->setColor(m_colors[m_active]);   // the picker follows the color that ended up active
     refreshSwatches();
 }
 
-// Abre o cierra el selector de color. Cambia el color activo (el principal o el
-// secundario) mientras se lo mueve. Es un panel dentro de la ventana, no un diálogo.
+// Opens or closes the color picker. It changes the active color (primary or
+// secondary) while it is moved. It is a panel inside the window, not a dialog.
 void MainWindow::chooseColor() {
     showColorPicker();
 }
 
 void MainWindow::showColorPicker() {
     if (m_colorPicker) {
-        closeColorPicker();   // tocar de nuevo el color activo lo cierra
+        closeColorPicker();   // tapping the active color again closes it
         return;
     }
     closeToolPopup();
@@ -949,7 +949,7 @@ void MainWindow::showColorPicker() {
         refreshSwatches();
     });
     picker->adjustSize();
-    // Aparece centrado donde está el puntero (sin salirse del lienzo).
+    // Appears centered on the pointer (without leaving the canvas).
     const QPoint mouse = m_canvas->mapFromGlobal(QCursor::pos());
     picker->move(std::clamp(mouse.x() - picker->width() / 2, kMargin, std::max(kMargin, m_canvas->width() - picker->width() - kMargin)),
                  std::clamp(mouse.y() - picker->height() / 2, kMargin, std::max(kMargin, m_canvas->height() - picker->height() - kMargin)));
@@ -972,7 +972,7 @@ void MainWindow::refreshSwatches() {
 }
 
 int MainWindow::layerIndexForRow(int row) const {
-    // La lista muestra la capa de arriba primero.
+    // The list shows the top layer first.
     return static_cast<int>(m_doc.layers.size()) - 1 - row;
 }
 
@@ -991,15 +991,15 @@ void MainWindow::refreshLayers() {
     updateLayerThumbnails();
 }
 
-// Miniatura de cada capa (todas con el mismo encuadre: lo dibujado en el documento).
+// Thumbnail of each layer (all with the same framing: what is drawn in the document).
 void MainWindow::updateLayerThumbnails() {
     m_thumbRevision = m_doc.revision();
-    QRect bounds;   // por tiles: barato, y alcanza para una miniatura
+    QRect bounds;   // by tiles: cheap, and enough for a thumbnail
     for (const auto& layer : m_doc.layers)
         for (const auto& entry : layer->tiles)
             bounds |= tileRect(entry.first);
     constexpr int kSize = 40;
-    m_refreshingLayers = true;   // cambiar los datos de un ítem dispara itemChanged
+    m_refreshingLayers = true;   // changing an item's data fires itemChanged
     for (int row = 0; row < m_layerList->count(); ++row) {
         const Layer& layer = *m_doc.layers[layerIndexForRow(row)];
         QPixmap pm(kSize * 2, kSize * 2);
@@ -1020,7 +1020,7 @@ void MainWindow::updateLayerThumbnails() {
     m_layerList->viewport()->update();
 }
 
-// Copia los píxeles seleccionados de la capa actual al portapapeles (Ctrl+V los pega flotando).
+// Copies the selected pixels of the current layer to the clipboard (Ctrl+V pastes them floating).
 void MainWindow::copySelection() {
     const QImage img = m_canvas->copySelection();
     if (!img.isNull())
@@ -1036,7 +1036,7 @@ void MainWindow::paste() {
     const QImage img = QApplication::clipboard()->image();
     if (img.isNull())
         return;
-    m_canvas->pasteImage(img);   // queda flotando; la capa se crea al confirmar
+    m_canvas->pasteImage(img);   // it stays floating; the layer is created on confirm
 }
 
 void MainWindow::exportPdf() {
@@ -1070,7 +1070,7 @@ void MainWindow::exportPng() {
     m_canvas->exportPng(path);
 }
 
-// ---------------------------------------------------------------- archivos
+// ---------------------------------------------------------------- files
 
 namespace {
 QString fileFilter() { return T("Tintarella notebook (*.tnt)"); }
@@ -1083,7 +1083,7 @@ void MainWindow::updateTitle() {
 }
 
 bool MainWindow::maybeSave() {
-    m_canvas->commitFloating();   // una imagen sin confirmar cuenta como cambio
+    m_canvas->commitFloating();   // an unconfirmed image counts as a change
     if (m_doc.revision() == m_savedRevision)
         return true;
     const auto answer = QMessageBox::question(

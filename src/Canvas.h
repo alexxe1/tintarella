@@ -13,22 +13,21 @@
 
 enum class Tool { Brush, Eraser, Eyedropper, Hand, Select, Lasso, Fill, Shapes, Wand };
 enum class Background { Plain, Dots, Grid, Lines };
-// Cómo se combina una selección nueva con la que ya había (Shift suma, Alt resta).
+// How a new selection combines with the existing one (Shift adds, Alt subtracts).
 enum class SelectMode { Replace, Add, Subtract };
 enum class ShapeKind { Line, Rectangle, Ellipse, Arrow };
 
-// Valores por defecto de las opciones de cada herramienta (a esto vuelve "Reset to defaults").
+// Default option values of each tool (what "Reset to defaults" goes back to).
 namespace defaults {
 constexpr int brushSize = 4;
 constexpr int eraserSize = 30;
 constexpr double smoothing = 0.35;
 constexpr int shapeSize = 4;
 constexpr double fillTolerance = 0.20;
-constexpr double pressureSensitivity = 0.65;   // 0.5 = lineal; más = se engrosa con menos presión
+constexpr double pressureSensitivity = 0.65;   // 0.5 = linear; higher = thicker with less pressure
 } // namespace defaults
 
-// Widget del lienzo: muestra el documento, maneja pan/zoom y convierte la
-// entrada del lápiz (o del mouse) en trazos.
+// Canvas widget: shows the document, handles pan/zoom and turns pen (or mouse) input into strokes.
 class Canvas : public QWidget {
     Q_OBJECT
 
@@ -46,9 +45,9 @@ public:
     int eraserSize() const { return m_eraserSize; }
     void setEraserSize(int px);
     double smoothing() const { return m_smoothing; }
-    void setSmoothing(double amount);   // 0 = sin suavizado, 1 = máximo
+    void setSmoothing(double amount);   // 0 = no smoothing, 1 = maximum
     double pressureSensitivity() const { return m_pressureSensitivity; }
-    void setPressureSensitivity(double amount);   // 0..1
+    void setPressureSensitivity(double amount);
 
     int shapeSize() const { return m_shapeSize; }
     void setShapeSize(int px);
@@ -57,48 +56,48 @@ public:
     bool shapeFilled() const { return m_shapeFilled; }
     void setShapeFilled(bool filled) { m_shapeFilled = filled; }
     double fillTolerance() const { return m_fillTolerance; }
-    void setFillTolerance(double amount);   // 0 = solo el mismo color, 1 = cualquiera
+    void setFillTolerance(double amount);   // 0 = exact same color only, 1 = anything
 
-    // Modo espejo: lo que se dibuja con el pincel o la goma se repite simétrico respecto de un eje
-    // vertical (izquierda/derecha) y/o uno horizontal (arriba/abajo). Los ejes se arrastran.
+    // Mirror mode: what the brush or eraser draws is repeated symmetrically across a vertical axis
+    // (left/right) and/or a horizontal one (up/down). The axes can be dragged.
     void setMirror(bool vertical, bool horizontal);
 
     Background background() const { return m_background; }
     void setBackground(Background bg);
-    void setTheme(const Theme& theme);   // color del papel y del fondo punteado/cuadriculado
+    void setTheme(const Theme& theme);   // paper color and dotted/grid background colors
     double zoom() const { return m_zoom; }
-    void zoomStep(int direction);       // +1 acerca, -1 aleja (centrado)
+    void zoomStep(int direction);       // +1 zooms in, -1 zooms out (centered)
     void resetZoom();
-    void fitContent();                  // centra la vista en lo dibujado (o la reinicia si está vacío)
+    void fitContent();                  // centers the view on the drawing (or resets it if empty)
 
-    // La imagen pegada queda "flotando": se puede mover y escalar. Recién al
-    // confirmarla (Enter, tocar afuera o el botón ✓) se pasa a píxeles en una capa nueva.
+    // A pasted image "floats": it can be moved and scaled. Only when it is confirmed
+    // (Enter, tapping outside or the check button) does it become pixels on a new layer.
     void pasteImage(const QImage& image);
     bool hasFloating() const { return m_floating; }
     void commitFloating();
     void cancelFloating();
-    // Selección (rectángulo o lazo). Con una selección activa el pincel y la goma solo
-    // actúan adentro, y Ctrl+T transforma solo lo seleccionado.
+    // Selection (rectangle or lasso). While a selection is active the brush and eraser only
+    // work inside it, and Ctrl+T transforms only the selected part.
     bool hasSelection() const { return !m_doc->selection.isEmpty(); }
     void deselect();
-    void selectAll();          // selecciona todo lo dibujado en la capa actual
-    void flipFloating(bool horizontal);    // espeja la imagen flotante (botones del panel de transformar)
-    void flipSelection(bool horizontal);   // espeja lo seleccionado (o toda la capa) en su lugar
-    void deleteSelection();    // borra los píxeles seleccionados de la capa actual
-    QImage copySelection();    // píxeles seleccionados de la capa actual (nula si no hay)
-    void transformLayer();   // levanta el contenido de la capa actual para moverlo/escalarlo
+    void selectAll();          // selects everything drawn on the current layer
+    void flipFloating(bool horizontal);    // mirrors the floating image (buttons of the transform panel)
+    void flipSelection(bool horizontal);   // mirrors the selection (or the whole layer) in place
+    void deleteSelection();    // erases the selected pixels of the current layer
+    QImage copySelection();    // selected pixels of the current layer (null if none)
+    void transformLayer();   // lifts the current layer's content so it can be moved/scaled
     void undo();
     void redo();
     void exportPng(const QString& path);
-    bool exportPdf(const QString& path);   // una sola página del tamaño de lo dibujado
+    bool exportPdf(const QString& path);   // a single page the size of the drawing
 
 signals:
     void toolChanged(Tool tool);
     void colorPicked(const QColor& color);
     void zoomChanged(double zoom);
-    void floatingChanged(bool active);   // aparece o desaparece una imagen flotante
-    void layersChanged();                // se creó una capa desde el lienzo
-    void message(const QString& text);   // aviso corto para mostrar al usuario
+    void floatingChanged(bool active);   // an image starts or stops floating
+    void layersChanged();                // a layer was created from the canvas
+    void message(const QString& text);   // short notice for the user
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -117,7 +116,7 @@ private:
     enum class Drag { None, Paint, Line, Pan, Zoom, Float, Select, Shape, Axis };
     enum class Grab { None, Move, TopLeft, TopRight, BottomLeft, BottomRight, Rotate };
 
-    // Vista: widget = (lienzo - origen) * zoom
+    // View: widget = (canvas - origin) * zoom
     QPointF toCanvas(QPointF w) const { return w / m_zoom + m_origin; }
     QPointF toWidget(QPointF c) const { return (c - m_origin) * m_zoom; }
     void setZoomAt(double zoom, QPointF widgetAnchor);
@@ -127,37 +126,37 @@ private:
     void pointerMove(QPointF pos, double pressure);
     void pointerUp();
     void smoothStep();
-    void addStrokePoint(QPointF p, double pressure);   // punto ya suavizado → curva
+    void addStrokePoint(QPointF p, double pressure);   // already-smoothed point, joins the curve
     void finishStroke();
-    void drawCurve(int from);   // tramo pts[from]→pts[from+1] como curva Catmull-Rom
+    void drawCurve(int from);   // segment pts[from]->pts[from+1] as a Catmull-Rom curve
     void stampSegment(QPointF a, double pa, QPointF b, double pb);
     double dabRadius(double pressure) const;
     QPointF snappedLineEnd(QPointF canvasPos) const;
-    QPointF shapeEnd(QPointF canvasPos, bool constrain) const;   // extremo de la forma (Shift = cuadrado/círculo o 15°)
-    void paintShape(QPainter& p, QPointF a, QPointF b) const;     // dibuja la forma en coordenadas del lienzo
-    bool layerLocked();   // si la capa actual está bloqueada: avisa y devuelve true
+    QPointF shapeEnd(QPointF canvasPos, bool constrain) const;   // end of the shape (Shift = square/circle or 15 degrees)
+    void paintShape(QPainter& p, QPointF a, QPointF b) const;     // draws the shape in canvas coordinates
+    bool layerLocked();   // if the current layer is locked: warns and returns true
     void commitShape();
     void wandSelect(QPointF widgetPos, Qt::KeyboardModifiers mods);
-    QRect searchArea(QPoint click) const;   // zona de la vista donde buscan la cubeta y la varita
-    QPainterPath combinedSelection(const QPainterPath& shape) const;   // según m_selMode
+    QRect searchArea(QPoint click) const;   // area of the view where the bucket and the wand look
+    QPainterPath combinedSelection(const QPainterPath& shape) const;   // according to m_selMode
     void floodFill(QPointF widgetPos);
-    // Pinta una imagen sobre la capa actual (respeta la selección) como un solo paso de deshacer.
-    // `over` (opcional, del mismo tamaño) se dibuja después, encima, en el mismo paso.
+    // Paints an image onto the current layer (respecting the selection) as a single undo step.
+    // `over` (optional, same size) is drawn afterwards, on top, in the same step.
     void compositeOntoLayer(const QImage& image, QPoint topLeft, QPainter::CompositionMode mode,
                             const QImage* over = nullptr);
     void pickColor(QPointF widgetPos);
     void updateCursor();
-    Grab floatHit(QPointF widgetPos) const;   // qué parte de la imagen flotante está bajo el puntero
+    Grab floatHit(QPointF widgetPos) const;   // which part of the floating image is under the pointer
     QRectF floatWidgetRect() const;
     QRect selectionWidgetRect() const;
-    QRect selectionContentBounds(const Layer& layer) const;   // selección ∩ lo dibujado en la capa
+    QRect selectionContentBounds(const Layer& layer) const;   // selection intersected with what is drawn on the layer
     QImage liftSelection(const Layer& layer, const QRect& bounds) const;
-    void eraseSelection(Layer& layer, const QRect& bounds);    // (dentro de un trazo de deshacer abierto)
-    void clearFloating();                     // olvida la imagen flotante (sin tocar el documento)
+    void eraseSelection(Layer& layer, const QRect& bounds);    // (inside an open undo stroke)
+    void clearFloating();                     // forgets the floating image (without touching the document)
     void setHover(QPointF pos, bool valid);
-    int axisHit(QPointF widgetPos) const;   // 0 = ninguno, 1 = eje vertical, 2 = horizontal
+    int axisHit(QPointF widgetPos) const;   // 0 = none, 1 = vertical axis, 2 = horizontal
     QRect ringRect() const;
-    QRect loupeRect() const;   // lupa del cuentagotas (en coordenadas del widget)
+    QRect loupeRect() const;   // eyedropper magnifier (widget coordinates)
     void drawLoupe(QPainter& p);
     void drawBackground(QPainter& p, const QRectF& canvasArea);
 
@@ -167,7 +166,7 @@ private:
     QColor m_color{30, 30, 30};
     QColor m_paper = Qt::white;
     QColor m_dotColor{190, 190, 195};
-    QColor m_accent{162, 139, 242};   // marco de la imagen flotante
+    QColor m_accent{162, 139, 242};   // frame of the floating image
     QColor m_handleFill = Qt::white;
     QColor m_lineColor{222, 225, 232};
     Background m_background = Background::Dots;
@@ -179,58 +178,58 @@ private:
     ShapeKind m_shapeKind = ShapeKind::Line;
     bool m_shapeFilled = false;
     bool m_mirrorV = false, m_mirrorH = false;
-    double m_axisX = 0.0, m_axisY = 0.0;   // posición de los ejes (coordenadas del lienzo)
+    double m_axisX = 0.0, m_axisY = 0.0;   // axis positions (canvas coordinates)
     int m_axisGrab = 0;
     double m_fillTolerance = defaults::fillTolerance;
-    QPointF m_shapeStart, m_shapeEndPos;   // forma en curso (coordenadas del lienzo)
+    QPointF m_shapeStart, m_shapeEndPos;   // shape in progress (canvas coordinates)
 
-    QPointF m_origin;    // punto del lienzo que está en la esquina (0,0) del widget
+    QPointF m_origin;    // canvas point at the widget's (0,0) corner
     double m_zoom = 1.0;
 
     Drag m_drag = Drag::None;
     bool m_spaceHeld = false;
     bool m_tabletDown = false;
-    bool m_tabletOnPanel = false;   // el toque actual del lápiz empezó sobre un panel flotante
+    bool m_tabletOnPanel = false;   // the current pen touch started over a floating panel
     bool m_erasing = false;
     QPointF m_pressPos;
-    QPointF m_dragAnchor;     // punto del lienzo que queda "pegado" al puntero
+    QPointF m_dragAnchor;     // canvas point that stays "stuck" to the pointer
     double m_dragStartZoom = 1.0;
 
-    // Trazo en curso (coordenadas del lienzo)
+    // Stroke in progress (canvas coordinates)
     QPointF m_raw, m_smooth, m_lastRaw;
     struct StrokePoint { QPointF pos; double pressure; };
-    std::vector<StrokePoint> m_points;   // últimos puntos suavizados (para la curva)
+    std::vector<StrokePoint> m_points;   // last smoothed points (for the curve)
     bool m_firstCurveDone = false;
     double m_rawPressure = 1.0, m_smoothPressure = 1.0;
     double m_nextDabDistance = 0.0;
     QTimer m_smoothTimer;
     QElapsedTimer m_smoothClock;
 
-    // Línea recta con Shift
+    // Straight line with Shift
     QPointF m_lineStart, m_lineEnd;
     double m_linePressure = 1.0;
 
-    // Imagen pegada que todavía se puede mover y escalar
+    // Pasted image that can still be moved and scaled
     bool m_floating = false;
     QImage m_floatImage;
-    std::shared_ptr<Layer> m_floatTarget;   // capa que se está transformando (nula = imagen pegada nueva)
-    QRectF m_floatRect;          // posición y tamaño SIN rotar, en coordenadas del lienzo
-    double m_floatAngle = 0.0;   // rotación en grados (horario), alrededor del centro del rectángulo
+    std::shared_ptr<Layer> m_floatTarget;   // layer being transformed (null = new pasted image)
+    QRectF m_floatRect;          // position and size WITHOUT rotation, in canvas coordinates
+    double m_floatAngle = 0.0;   // rotation in degrees (clockwise) around the rectangle's center
     double m_floatStartAngle = 0.0;
-    QRectF m_floatStartRect;     // al empezar a arrastrar
+    QRectF m_floatStartRect;     // when the drag started
     QPointF m_floatPress;
     Grab m_floatGrab = Grab::None;
 
-    // Selección, en coordenadas del lienzo
+    // Selection, in canvas coordinates
     SelectMode m_selMode = SelectMode::Replace;
-    QPainterPath m_selBase;     // selección sobre la que se suma o resta
-    QPainterPath m_selBefore;   // selección al empezar a arrastrar (para deshacer)
+    QPainterPath m_selBase;     // selection that is added to or subtracted from
+    QPainterPath m_selBefore;   // selection when the drag started (for undo)
     QPolygonF m_lasso;
     QPointF m_selAnchor;
-    QPainterPath m_floatSelection;   // selección que se está transformando
-    QRectF m_floatOrigRect;          // y el rectángulo del que salió
+    QPainterPath m_floatSelection;   // selection being transformed
+    QRectF m_floatOrigRect;          // and the rectangle it came from
 
-    QTimer m_antsTimer;          // anima el borde de la selección
+    QTimer m_antsTimer;          // animates the selection border
     double m_antsOffset = 0.0;
 
     QPointF m_hoverPos;
