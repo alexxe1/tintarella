@@ -30,9 +30,9 @@ El selector de color tiene un aro de tono con un cuadrado de saturación/valor, 
 
 ### Selección, transformación, pegar y capas
 
-Se selecciona con un rectángulo, con el lazo o con la varita mágica (un toque selecciona un objeto dibujado entero). Con Shift se suma a la selección y con Alt se resta. Editar > Voltear espeja la selección en horizontal o vertical. Con algo seleccionado solo se pinta adentro, y Ctrl+T permite mover, escalar o rotar solo esa parte (para rotar se agarra un poco más afuera de una esquina). Las selecciones entran en el historial de deshacer.
+Se selecciona con un rectángulo, con el lazo o con la varita mágica (un toque selecciona un objeto dibujado entero). Con Shift se suma a la selección y con Alt se resta. Editar > Voltear (y los botones de voltear que aparecen al transformar) espeja la selección en horizontal o vertical. Con algo seleccionado solo se pinta adentro, y Ctrl+T permite mover, escalar o rotar solo esa parte (para rotar se agarra un poco más afuera de una esquina). Las selecciones entran en el historial de deshacer.
 
-Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubicar y achicar antes de confirmarlo. Yo lo uso para copiar el ejercicio de un PDF y resolverlo al lado. La imagen pegada queda en su propia capa; las capas se pueden agregar, borrar, renombrar y ocultar.
+Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubicar y achicar antes de confirmarlo. Yo lo uso para copiar el ejercicio de un PDF y resolverlo al lado. La imagen pegada queda en su propia capa; las capas muestran una miniatura y se pueden agregar, borrar, renombrar, ocultar y unir (con la de abajo, o todas las elegidas).
 
 <img src="docs/screenshots/transform.gif" width="700" alt="Selección con lazo, transformación, pegar una imagen y capas">
 

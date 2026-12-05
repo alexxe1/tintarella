@@ -106,6 +106,50 @@ void Document::removeLayer(int index) {
     markChanged();
 }
 
+bool Document::mergeLayers(std::vector<int> indices) {
+    std::sort(indices.begin(), indices.end());
+    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+    if (indices.size() < 2 || indices.front() < 0 || indices.back() >= static_cast<int>(layers.size()))
+        return false;
+    const int group = ++m_groupCounter;
+    const std::shared_ptr<Layer> target = layers[indices.front()];
+
+    // 1) Se dibuja el contenido de las demás sobre la más baja (guardando antes cada tile para deshacer).
+    UndoStep tiles;
+    tiles.layer = target;
+    tiles.group = group;
+    for (size_t n = 1; n < indices.size(); ++n) {
+        const Layer& src = *layers[indices[n]];
+        if (!src.visible)
+            continue;
+        for (const auto& [key, img] : src.tiles) {
+            if (!tiles.tiles.contains(key)) {
+                const QImage* existing = target->tile(key);
+                tiles.tiles.emplace(key, existing ? existing->copy() : QImage());
+            }
+            QPainter p(&target->tileOrCreate(key));
+            p.setOpacity(src.opacity);
+            p.drawImage(0, 0, img);
+        }
+    }
+    if (!tiles.tiles.empty())
+        m_undo.push_back(std::move(tiles));
+
+    // 2) Se sacan las demás, de arriba hacia abajo (así Deshacer las devuelve en su lugar).
+    for (size_t n = indices.size() - 1; n >= 1; --n) {
+        UndoStep removal;
+        removal.held = layers[indices[n]];
+        removal.index = indices[n];
+        removal.group = group;
+        m_undo.push_back(std::move(removal));
+        layers.erase(layers.begin() + indices[n]);
+    }
+    current = indices.front();
+    m_redo.clear();
+    markChanged();
+    return true;
+}
+
 QRect Document::layerBounds(const Layer& layer) {
     QRect result;
     for (const auto& [key, img] : layer.tiles) {
@@ -270,7 +314,14 @@ bool Document::undo() {
         m_undo.pop_back();
         if (applyStep(step)) {
             const bool selectionOnly = step.isSelection;
+            const int group = step.group;
             m_redo.push_back(std::move(step));
+            while (group != 0 && !m_undo.empty() && m_undo.back().group == group) {   // el resto del grupo
+                UndoStep rest = std::move(m_undo.back());
+                m_undo.pop_back();
+                applyStep(rest);
+                m_redo.push_back(std::move(rest));
+            }
             if (!selectionOnly)
                 markChanged();   // cambiar la selección no es una modificación del documento
             return true;
@@ -285,7 +336,14 @@ bool Document::redo() {
         m_redo.pop_back();
         if (applyStep(step)) {
             const bool selectionOnly = step.isSelection;
+            const int group = step.group;
             m_undo.push_back(std::move(step));
+            while (group != 0 && !m_redo.empty() && m_redo.back().group == group) {
+                UndoStep rest = std::move(m_redo.back());
+                m_redo.pop_back();
+                applyStep(rest);
+                m_undo.push_back(std::move(rest));
+            }
             if (!selectionOnly)
                 markChanged();
             return true;

@@ -30,9 +30,9 @@ The color picker has a hue ring with a saturation/value square, HSV, RGB and hex
 
 ### Selection, transform, pasting and layers
 
-Select with a rectangle, a lasso or the magic wand (one tap selects a whole drawn object). Hold Shift to add to the selection and Alt to subtract from it. Edit > Flip mirrors the selection horizontally or vertically. While something is selected, painting only happens inside it, and Ctrl+T lets you move, scale or rotate just that part (grab just outside a corner to rotate). Selections are part of the undo history.
+Select with a rectangle, a lasso or the magic wand (one tap selects a whole drawn object). Hold Shift to add to the selection and Alt to subtract from it. Edit > Flip (and the flip buttons that appear while transforming) mirrors the selection horizontally or vertically. While something is selected, painting only happens inside it, and Ctrl+T lets you move, scale or rotate just that part (grab just outside a corner to rotate). Selections are part of the undo history.
 
-Ctrl+V pastes an image from the clipboard as a floating object you can place and resize before committing it. I use it to copy an exercise from a PDF and solve it right beside it. Pasted images land on their own layer; layers can be added, deleted, renamed and hidden.
+Ctrl+V pastes an image from the clipboard as a floating object you can place and resize before committing it. I use it to copy an exercise from a PDF and solve it right beside it. Pasted images land on their own layer; layers show a thumbnail and can be added, deleted, renamed, hidden and merged (with the one below, or all the selected ones).
 
 <img src="docs/screenshots/transform.gif" width="700" alt="Lasso selection, transform, pasting an image and layers">
 

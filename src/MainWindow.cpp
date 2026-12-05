@@ -6,6 +6,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
+#include <QCursor>
 #include <QColorDialog>
 #include <QEvent>
 #include <QCloseEvent>
@@ -155,6 +156,16 @@ public:
             p->drawRoundedRect(row, 9, 9);
         }
         (visible ? m_eyeOn : m_eyeOff).paint(p, eyeRect(row));
+        const QPixmap thumb = index.data(Qt::DecorationRole).value<QPixmap>();
+        if (!thumb.isNull()) {
+            const QRect tr = thumbRect(row);
+            p->setOpacity(visible ? 1.0 : 0.45);
+            p->drawPixmap(tr, thumb);
+            p->setOpacity(1.0);
+            p->setBrush(Qt::NoBrush);
+            p->setPen(QPen(m_theme.border, 1.5));
+            p->drawRoundedRect(QRectF(tr).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5);
+        }
         p->setPen(visible ? m_theme.ink : m_theme.muted);
         p->setFont(opt.font);
         const QRect text = textRect(row);
@@ -185,7 +196,10 @@ private:
     static QRect eyeRect(const QRect& row) {
         return QRect(row.left() + 8, row.top() + (row.height() - 34) / 2, 34, 34);
     }
-    static QRect textRect(const QRect& row) { return row.adjusted(54, 4, -8, -4); }
+    static QRect thumbRect(const QRect& row) {
+        return QRect(row.left() + 48, row.top() + (row.height() - 40) / 2, 40, 40);
+    }
+    static QRect textRect(const QRect& row) { return row.adjusted(98, 4, -8, -4); }
 
     Theme m_theme = lightTheme();
     QIcon m_eyeOn, m_eyeOff;
@@ -281,6 +295,10 @@ MainWindow::MainWindow(bool systemDark) {
     m_savedRevision = m_doc.revision();
     auto* titleTimer = new QTimer(this);
     connect(titleTimer, &QTimer::timeout, this, &MainWindow::updateTitle);
+    connect(titleTimer, &QTimer::timeout, this, [this] {
+        if (m_layersPanel->isVisible() && m_thumbRevision != m_doc.revision())
+            updateLayerThumbnails();
+    });
     titleTimer->start(500);
     updateTitle();
 }
@@ -499,6 +517,7 @@ void MainWindow::buildOverlays() {
     m_layerList = new QListWidget(m_layersPanel);
     m_layerDelegate = new LayerDelegate(m_layerList);
     m_layerList->setItemDelegate(m_layerDelegate);
+    m_layerList->setSelectionMode(QAbstractItemView::ExtendedSelection);   // Ctrl/Shift + clic para elegir varias
     m_layerList->setMouseTracking(true);   // para resaltar la fila bajo el puntero
     m_layerList->setToolTip(T("Double-click to rename · eye = show or hide"));
     layersLayout->addWidget(title);
@@ -511,11 +530,30 @@ void MainWindow::buildOverlays() {
     addLayer->setObjectName(QStringLiteral("joinLeft"));    // dos botones pegados, como uno solo
     removeLayer->setObjectName(QStringLiteral("joinRight"));
     layerButtons->layout()->setSpacing(0);
+    static_cast<QHBoxLayout*>(layerButtons->layout())->addSpacing(12);
+    QToolButton* mergeLayers = makeButton(QStringLiteral("merge-down"),
+        T("Merge layers: with the one below, or all the selected ones (Ctrl/Shift + click)"), layerButtons);
     static_cast<QHBoxLayout*>(layerButtons->layout())->addStretch();
     layersLayout->addWidget(layerButtons);
     m_layersPanel->hide();
 
-    connect(layersButton, &QToolButton::toggled, m_layersPanel, &QWidget::setVisible);
+    connect(layersButton, &QToolButton::toggled, m_layersPanel, [this](bool on) {
+        m_layersPanel->setVisible(on);
+        if (on)
+            updateLayerThumbnails();
+    });
+    connect(mergeLayers, &QToolButton::clicked, this, [this] {
+        m_canvas->commitFloating();
+        std::vector<int> picked;
+        for (const QModelIndex& idx : m_layerList->selectionModel()->selectedRows())
+            picked.push_back(layerIndexForRow(idx.row()));
+        if (picked.size() < 2)   // sin varias elegidas: se une la actual con la de abajo
+            picked = {m_doc.current - 1, m_doc.current};
+        if (m_doc.mergeLayers(picked)) {
+            refreshLayers();
+            m_canvas->update();
+        }
+    });
     connect(addLayer, &QToolButton::clicked, this, [this] {
         m_doc.addLayer();
         refreshLayers();
@@ -542,6 +580,10 @@ void MainWindow::buildOverlays() {
 
     // Confirmar / cancelar la imagen pegada (el lápiz no tiene Enter ni Esc a mano)
     m_floatPanel = makePanel();
+    QToolButton* flipH = makeButton(QStringLiteral("flip-h"), T("Flip horizontal"), m_floatPanel);
+    QToolButton* flipV = makeButton(QStringLiteral("flip-v"), T("Flip vertical"), m_floatPanel);
+    connect(flipH, &QToolButton::clicked, this, [this] { m_canvas->flipFloating(true); });
+    connect(flipV, &QToolButton::clicked, this, [this] { m_canvas->flipFloating(false); });
     QToolButton* placeButton = makeButton(QStringLiteral("check"), T("Place image (Enter)"), m_floatPanel);
     QToolButton* discardButton = makeButton(QStringLiteral("close"), T("Cancel (Esc)"), m_floatPanel);
     connect(placeButton, &QToolButton::clicked, m_canvas, &Canvas::commitFloating);
@@ -581,13 +623,13 @@ void MainWindow::layoutOverlays() {
         w->adjustSize();
 
     m_colorsPanel->move(kMargin, kMargin);
-    m_mirrorPanel->move(kMargin, m_colorsPanel->geometry().bottom() + 8);
     m_toolsPanel->move((s.width() - m_toolsPanel->width()) / 2, kMargin);
     m_layersButtonPanel->move(s.width() - m_layersButtonPanel->width() - kMargin, kMargin);
+    m_mirrorPanel->move(m_layersButtonPanel->x() - m_mirrorPanel->width() - 10, kMargin);   // a la izquierda del botón de capas
     m_floatPanel->move((s.width() - m_floatPanel->width()) / 2, m_toolsPanel->geometry().bottom() + 14);
     m_zoomPanel->move(kMargin, s.height() - m_zoomPanel->height() - kMargin);
 
-    const int panelWidth = 250;
+    const int panelWidth = 290;
     const int top = m_layersButtonPanel->geometry().bottom() + 8;
     m_layersPanel->setGeometry(s.width() - panelWidth - kMargin, top, panelWidth,
                                std::min(360, s.height() - top - kMargin));
@@ -847,7 +889,10 @@ void MainWindow::showColorPicker() {
         refreshSwatches();
     });
     picker->adjustSize();
-    picker->move(kMargin, m_colorsPanel->geometry().bottom() + 14);
+    // Aparece centrado donde está el puntero (sin salirse del lienzo).
+    const QPoint mouse = m_canvas->mapFromGlobal(QCursor::pos());
+    picker->move(std::clamp(mouse.x() - picker->width() / 2, kMargin, std::max(kMargin, m_canvas->width() - picker->width() - kMargin)),
+                 std::clamp(mouse.y() - picker->height() / 2, kMargin, std::max(kMargin, m_canvas->height() - picker->height() - kMargin)));
     picker->show();
     picker->raise();
     m_colorPicker = picker;
@@ -882,6 +927,36 @@ void MainWindow::refreshLayers() {
     }
     m_layerList->setCurrentRow(layerIndexForRow(m_doc.current));
     m_refreshingLayers = false;
+    updateLayerThumbnails();
+}
+
+// Miniatura de cada capa (todas con el mismo encuadre: lo dibujado en el documento).
+void MainWindow::updateLayerThumbnails() {
+    m_thumbRevision = m_doc.revision();
+    QRect bounds;   // por tiles: barato, y alcanza para una miniatura
+    for (const auto& layer : m_doc.layers)
+        for (const auto& entry : layer->tiles)
+            bounds |= tileRect(entry.first);
+    constexpr int kSize = 40;
+    m_refreshingLayers = true;   // cambiar los datos de un ítem dispara itemChanged
+    for (int row = 0; row < m_layerList->count(); ++row) {
+        const Layer& layer = *m_doc.layers[layerIndexForRow(row)];
+        QPixmap pm(kSize * 2, kSize * 2);
+        pm.fill(m_theme.paper);
+        if (!bounds.isNull()) {
+            QPainter p(&pm);
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            const double scale = std::min(double(kSize * 2) / bounds.width(), double(kSize * 2) / bounds.height());
+            p.translate((kSize * 2 - bounds.width() * scale) / 2, (kSize * 2 - bounds.height() * scale) / 2);
+            p.scale(scale, scale);
+            for (const auto& [key, tile] : layer.tiles)
+                p.drawImage(tileRect(key).topLeft() - bounds.topLeft(), tile);
+        }
+        pm.setDevicePixelRatio(2.0);
+        m_layerList->item(row)->setData(Qt::DecorationRole, pm);
+    }
+    m_refreshingLayers = false;
+    m_layerList->viewport()->update();
 }
 
 // Copia los píxeles seleccionados de la capa actual al portapapeles (Ctrl+V los pega flotando).

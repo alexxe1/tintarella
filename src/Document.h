@@ -68,6 +68,8 @@ public:
     // addLayer la inserta arriba de la actual. Si `undoable` es true, Deshacer la quita.
     int addLayer(const QString& name = {}, bool undoable = true);
     void removeLayer(int index);               // Deshacer la trae de vuelta, con todo su contenido
+    // Une las capas indicadas en la más baja de ellas (solo suma lo visible). Un solo paso de deshacer.
+    bool mergeLayers(std::vector<int> indices);
     static QRect layerBounds(const Layer& layer);   // área con píxeles no transparentes de una capa
 
     QColor sampleColor(QPoint canvasPos, const QColor& paper) const;
@@ -108,6 +110,7 @@ private:
         int index = 0;
         // Selección: en un paso de solo-selección (`isSelection`) o junto a un cambio de
         // píxeles (`hasSel`) se guarda la selección "de la otra punta", y aplicar el paso la intercambia.
+        int group = 0;   // pasos con el mismo grupo (≠ 0) se deshacen y rehacen juntos
         bool isSelection = false;
         bool hasSel = false;
         QPainterPath sel;
@@ -115,6 +118,7 @@ private:
     bool applyStep(UndoStep& step);
     static bool swapStep(UndoStep& step);
 
+    int m_groupCounter = 0;
     unsigned long long m_revision = 0;
     std::optional<UndoStep> m_pending;
     std::vector<UndoStep> m_undo;

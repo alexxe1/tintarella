@@ -82,6 +82,7 @@ public:
     bool hasSelection() const { return !m_doc->selection.isEmpty(); }
     void deselect();
     void selectAll();          // selecciona todo lo dibujado en la capa actual
+    void flipFloating(bool horizontal);    // espeja la imagen flotante (botones del panel de transformar)
     void flipSelection(bool horizontal);   // espeja lo seleccionado (o toda la capa) en su lugar
     void deleteSelection();    // borra los píxeles seleccionados de la capa actual
     QImage copySelection();    // píxeles seleccionados de la capa actual (nula si no hay)

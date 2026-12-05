@@ -733,6 +733,7 @@ void Canvas::wandSelect(QPointF widgetPos, Qt::KeyboardModifiers mods) {
                 bits.setPixel(x, y, 1);
     QPainterPath shape;
     shape.addRegion(QRegion(QBitmap::fromImage(bits)));
+    shape = shape.simplified();   // une los rectángulos de la región en un solo contorno (si no, el borde animado se ve lleno de rayas)
     shape.translate(area.topLeft());
 
     m_selMode = (mods & Qt::ShiftModifier) ? SelectMode::Add
@@ -1447,6 +1448,22 @@ QImage Canvas::copySelection() {
 
 // Espeja lo seleccionado (o toda la capa si no hay selección) en su lugar. Reusa la
 // transformación libre: se levanta, se da vuelta la imagen y se confirma, en un solo paso de deshacer.
+void Canvas::flipFloating(bool horizontal) {
+    if (!m_floating || m_drag != Drag::None)
+        return;
+    m_floatImage = m_floatImage.mirrored(horizontal, !horizontal);
+    m_floatAngle = -m_floatAngle;   // un espejo en pantalla invierte también el giro
+    if (!m_floatSelection.isEmpty()) {
+        const QPointF c = m_floatOrigRect.center();
+        QTransform flip;
+        flip.translate(c.x(), c.y());
+        flip.scale(horizontal ? -1 : 1, horizontal ? 1 : -1);
+        flip.translate(-c.x(), -c.y());
+        m_floatSelection = flip.map(m_floatSelection);
+    }
+    update();
+}
+
 void Canvas::flipSelection(bool horizontal) {
     if (m_floating || m_drag != Drag::None)
         return;
