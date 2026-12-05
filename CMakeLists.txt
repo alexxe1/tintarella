@@ -22,6 +22,9 @@ add_executable(tintarella
 
 target_link_libraries(tintarella PRIVATE Qt6::Widgets Qt6::Svg)
 
+# En Windows sin consola, y en macOS como paquete .app (hace falta para macdeployqt).
+set_target_properties(tintarella PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)
+
 if(MSVC)
     target_compile_options(tintarella PRIVATE /W4)
 else()
@@ -30,7 +33,7 @@ endif()
 
 # cmake --install build --prefix ~/.local
 include(GNUInstallDirs)
-install(TARGETS tintarella RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS tintarella RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
 install(FILES packaging/tintarella.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES resources/icons/app.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
         RENAME tintarella.svg)
