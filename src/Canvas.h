@@ -24,6 +24,7 @@ constexpr int eraserSize = 30;
 constexpr double smoothing = 0.35;
 constexpr int shapeSize = 4;
 constexpr double fillTolerance = 0.20;
+constexpr double pressureSensitivity = 0.65;   // 0.5 = lineal; más = se engrosa con menos presión
 } // namespace defaults
 
 // Widget del lienzo: muestra el documento, maneja pan/zoom y convierte la
@@ -46,6 +47,8 @@ public:
     void setEraserSize(int px);
     double smoothing() const { return m_smoothing; }
     void setSmoothing(double amount);   // 0 = sin suavizado, 1 = máximo
+    double pressureSensitivity() const { return m_pressureSensitivity; }
+    void setPressureSensitivity(double amount);   // 0..1
 
     int shapeSize() const { return m_shapeSize; }
     void setShapeSize(int px);
@@ -122,6 +125,9 @@ private:
     void pointerMove(QPointF pos, double pressure);
     void pointerUp();
     void smoothStep();
+    void addStrokePoint(QPointF p, double pressure);   // punto ya suavizado → curva
+    void finishStroke();
+    void drawCurve(int from);   // tramo pts[from]→pts[from+1] como curva Catmull-Rom
     void stampSegment(QPointF a, double pa, QPointF b, double pb);
     double dabRadius(double pressure) const;
     QPointF snappedLineEnd(QPointF canvasPos) const;
@@ -165,6 +171,7 @@ private:
     int m_brushSize = defaults::brushSize;
     int m_eraserSize = defaults::eraserSize;
     double m_smoothing = defaults::smoothing;
+    double m_pressureSensitivity = defaults::pressureSensitivity;
     int m_shapeSize = defaults::shapeSize;
     ShapeKind m_shapeKind = ShapeKind::Line;
     bool m_shapeFilled = false;
@@ -187,7 +194,10 @@ private:
     double m_dragStartZoom = 1.0;
 
     // Trazo en curso (coordenadas del lienzo)
-    QPointF m_raw, m_smooth;
+    QPointF m_raw, m_smooth, m_lastRaw;
+    struct StrokePoint { QPointF pos; double pressure; };
+    std::vector<StrokePoint> m_points;   // últimos puntos suavizados (para la curva)
+    bool m_firstCurveDone = false;
     double m_rawPressure = 1.0, m_smoothPressure = 1.0;
     double m_nextDabDistance = 0.0;
     QTimer m_smoothTimer;

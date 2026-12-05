@@ -22,7 +22,8 @@ namespace {
 constexpr double kMinZoom = 0.05;
 constexpr double kMaxZoom = 32.0;
 constexpr double kSnapDegrees = 15.0;          // ángulos de la línea con Shift
-constexpr double kMaxSmoothingMs = 150.0;      // retraso con suavizado al máximo
+constexpr double kMaxLagPx = 16.0;             // cuánto puede "atrasarse" el pincel (px de pantalla) con suavizado al máximo
+constexpr double kCatchUpMs = 90.0;            // con el lápiz quieto, el pincel lo alcanza en este tiempo
 constexpr double kHandleHit = 30.0;            // radio (px de pantalla) para agarrar una esquina
 constexpr double kHandleSize = 22.0;
 constexpr double kRotateRing = 56.0;           // ancho de la zona de rotación, justo afuera de cada esquina
@@ -160,6 +161,7 @@ void Canvas::setTool(Tool tool) {
 void Canvas::setBrushSize(int px) { m_brushSize = std::clamp(px, 1, 500); update(); }
 void Canvas::setEraserSize(int px) { m_eraserSize = std::clamp(px, 1, 500); update(); }
 void Canvas::setSmoothing(double amount) { m_smoothing = std::clamp(amount, 0.0, 1.0); }
+void Canvas::setPressureSensitivity(double amount) { m_pressureSensitivity = std::clamp(amount, 0.0, 1.0); }
 void Canvas::setMirror(bool vertical, bool horizontal) {
     // Al encenderse, el eje aparece en el centro de lo que se ve.
     const QPointF center = toCanvas(QPointF(width() / 2.0, height() / 2.0));
@@ -406,9 +408,13 @@ double Canvas::dabRadius(double pressure) const {
     // si no, con un toque suave borraba la mitad y había que pasar varias veces.
     if (m_erasing)
         return std::max(m_eraserSize / 2.0, 0.5);
+    // Curva de presión: p^gamma. Con gamma < 1 se llega al grosor completo apretando menos.
+    // Sensibilidad 0.5 → lineal (gamma 1); 1 → gamma ≈ 0.35; 0 → gamma ≈ 2.8.
+    const double gamma = std::pow(2.0, (0.5 - m_pressureSensitivity) * 3.0);
+    const double curved = std::pow(std::clamp(pressure, 0.0, 1.0), gamma);
     // La presión va de un mínimo (trazo fino) al tamaño completo.
-    constexpr double minFactor = 0.15;
-    const double r = m_brushSize / 2.0 * (minFactor + (1.0 - minFactor) * std::clamp(pressure, 0.0, 1.0));
+    constexpr double minFactor = 0.12;
+    const double r = m_brushSize / 2.0 * (minFactor + (1.0 - minFactor) * curved);
     return std::max(r, 0.5);
 }
 
@@ -493,21 +499,96 @@ void Canvas::stampSegment(QPointF a, double pa, QPointF b, double pb) {
         paintDabs(reflected(true, true));
 }
 
-// Modo smooth: la punta del pincel persigue al lápiz con un pequeño retraso
-// (filtro exponencial). Usa el tiempo real transcurrido, así se comporta
-// igual aunque el timer se atrase.
+// Modo smooth. El pincel persigue al lápiz con un filtro que se mide en DISTANCIA y no en
+// tiempo: por cada píxel que avanza el lápiz, el pincel recorre una parte fija del camino
+// que le falta. Así el atraso queda acotado a unos pocos píxeles (`kMaxLagPx` × suavizado)
+// sin importar la velocidad: escribiendo rápido las letras no se deforman, y escribiendo
+// despacio igual se filtra el temblor de la mano. Un término de tiempo hace que, con el
+// lápiz quieto, el pincel termine de alcanzarlo.
 void Canvas::smoothStep() {
     const double dtMs = m_smoothClock.nsecsElapsed() / 1e6;
     m_smoothClock.restart();
-    // La goma sigue al lápiz sin retraso: con suavizado recortaba las curvas y dejaba restos.
-    const double tau = m_erasing ? 0.0 : m_smoothing * kMaxSmoothingMs;
-    const double alpha = tau <= 0.0 ? 1.0 : 1.0 - std::exp(-dtMs / tau);
+    const double moved = QLineF(m_lastRaw, m_raw).length() * m_zoom;   // px de pantalla desde el paso anterior
+    m_lastRaw = m_raw;
 
-    const QPointF prev = m_smooth;
-    const double prevPressure = m_smoothPressure;
+    double alpha = 1.0;
+    if (!m_erasing && m_smoothing > 0.0) {   // la goma sigue al lápiz sin atraso
+        const double lag = m_smoothing * kMaxLagPx;
+        alpha = 1.0 - std::exp(-moved / lag - dtMs / kCatchUpMs);
+    }
     m_smooth += (m_raw - m_smooth) * alpha;
-    m_smoothPressure += (m_rawPressure - m_smoothPressure) * alpha;
-    stampSegment(prev, prevPressure, m_smooth, m_smoothPressure);
+    // La presión se suaviza poco y por tiempo, para que no "salte" pero responda enseguida.
+    const double pressureTau = 6.0 + 20.0 * m_smoothing;
+    m_smoothPressure += (m_rawPressure - m_smoothPressure) * (1.0 - std::exp(-dtMs / pressureTau));
+    addStrokePoint(m_smooth, m_smoothPressure);
+}
+
+// Los puntos suavizados se unen con una curva (Catmull-Rom centrípeta) en vez de con
+// rectas: en las curvas cerradas de las letras no quedan "facetas". La curva entre dos
+// puntos necesita conocer también el anterior y el siguiente, así que se dibuja con un
+// punto de atraso (4 ms).
+void Canvas::addStrokePoint(QPointF p, double pressure) {
+    if (!m_points.empty() && QLineF(m_points.back().pos, p).length() * m_zoom < 0.4) {
+        m_points.back().pressure = std::max(m_points.back().pressure, pressure);   // casi sin moverse
+        return;
+    }
+    m_points.push_back({p, pressure});
+    if (m_points.size() == 3 && !m_firstCurveDone) {
+        drawCurve(0);   // primer tramo (no hay punto anterior: se inventa uno en línea recta)
+        m_firstCurveDone = true;
+    } else if (m_points.size() == 4) {
+        drawCurve(1);
+        m_points.erase(m_points.begin());
+    }
+}
+
+// Al levantar el lápiz: el pincel va hasta donde quedó el lápiz y se dibujan los tramos pendientes.
+void Canvas::finishStroke() {
+    addStrokePoint(m_raw, m_smoothPressure);
+    const size_t n = m_points.size();
+    if (n == 2) {
+        stampSegment(m_points[0].pos, m_points[0].pressure, m_points[1].pos, m_points[1].pressure);
+    } else if (n >= 3) {
+        if (!m_firstCurveDone)
+            drawCurve(0);
+        drawCurve(int(n) - 2);   // último tramo (el siguiente punto se inventa en línea recta)
+    }
+    m_points.clear();
+}
+
+void Canvas::drawCurve(int from) {
+    const int n = int(m_points.size());
+    const StrokePoint& s1 = m_points[from];
+    const StrokePoint& s2 = m_points[from + 1];
+    const QPointF p1 = s1.pos, p2 = s2.pos;
+    const QPointF p0 = from > 0 ? m_points[from - 1].pos : p1 + (p1 - p2);
+    const QPointF p3 = from + 2 < n ? m_points[from + 2].pos : p2 + (p2 - p1);
+
+    // Parametrización centrípeta: el "tiempo" entre puntos es la raíz de la distancia.
+    // Evita rulos y puntas raras cuando los puntos están a distancias muy distintas.
+    auto knot = [](QPointF a, QPointF b) { return std::max(1e-4, std::sqrt(QLineF(a, b).length())); };
+    const double t0 = 0.0, t1 = t0 + knot(p0, p1), t2 = t1 + knot(p1, p2), t3 = t2 + knot(p2, p3);
+    auto at = [&](double t) {
+        const QPointF a1 = (t1 - t) / (t1 - t0) * p0 + (t - t0) / (t1 - t0) * p1;
+        const QPointF a2 = (t2 - t) / (t2 - t1) * p1 + (t - t1) / (t2 - t1) * p2;
+        const QPointF a3 = (t3 - t) / (t3 - t2) * p2 + (t - t2) / (t3 - t2) * p3;
+        const QPointF b1 = (t2 - t) / (t2 - t0) * a1 + (t - t0) / (t2 - t0) * a2;
+        const QPointF b2 = (t3 - t) / (t3 - t1) * a2 + (t - t1) / (t3 - t1) * a3;
+        return (t2 - t) / (t2 - t1) * b1 + (t - t1) / (t2 - t1) * b2;
+    };
+
+    // Se recorre la curva en pasitos de ~1.5 px de pantalla.
+    const int steps = std::max(1, int(std::ceil(QLineF(p1, p2).length() * m_zoom / 1.5)));
+    QPointF prev = p1;
+    double prevPressure = s1.pressure;
+    for (int i = 1; i <= steps; ++i) {
+        const double u = double(i) / steps;
+        const QPointF cur = i == steps ? p2 : at(t1 + (t2 - t1) * u);
+        const double pressure = s1.pressure + (s2.pressure - s1.pressure) * u;
+        stampSegment(prev, prevPressure, cur, pressure);
+        prev = cur;
+        prevPressure = pressure;
+    }
 }
 
 QPointF Canvas::snappedLineEnd(QPointF c) const {
@@ -812,9 +893,11 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
         } else {
             m_drag = Drag::Paint;
             m_doc->beginStroke();
-            m_raw = m_smooth = c;
+            m_raw = m_smooth = m_lastRaw = c;
             m_rawPressure = m_smoothPressure = pressure;
             m_nextDabDistance = 0.0;
+            m_points = {{c, pressure}};
+            m_firstCurveDone = false;
             stampSegment(c, pressure, c, pressure);
             m_smoothClock.start();
             m_smoothTimer.start();
@@ -921,7 +1004,7 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
 void Canvas::pointerUp() {
     if (m_drag == Drag::Paint) {
         m_smoothTimer.stop();
-        stampSegment(m_smooth, m_smoothPressure, m_raw, m_rawPressure);
+        finishStroke();
         m_doc->endStroke();
     } else if (m_drag == Drag::Line) {
         m_doc->beginStroke();

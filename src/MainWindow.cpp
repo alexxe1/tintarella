@@ -239,6 +239,7 @@ MainWindow::MainWindow(bool systemDark) {
         QSettings s;
         m_canvas->setBrushSize(s.value(QStringLiteral("brush/size"), defaults::brushSize).toInt());
         m_canvas->setSmoothing(s.value(QStringLiteral("brush/smoothing"), defaults::smoothing).toDouble());
+        m_canvas->setPressureSensitivity(s.value(QStringLiteral("brush/sensitivity"), defaults::pressureSensitivity).toDouble());
         m_canvas->setEraserSize(s.value(QStringLiteral("eraser/size"), defaults::eraserSize).toInt());
         m_canvas->setShapeSize(s.value(QStringLiteral("shapes/size"), defaults::shapeSize).toInt());
         m_canvas->setShapeKind(static_cast<ShapeKind>(std::clamp(s.value(QStringLiteral("shapes/kind"), 0).toInt(), 0, 3)));
@@ -684,6 +685,9 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
         addSlider(T("Smoothing"), 0, 100, qRound(m_canvas->smoothing() * 100), qRound(defaults::smoothing * 100),
                   QStringLiteral(" %"),
                   [this, remember](int v) { m_canvas->setSmoothing(v / 100.0); remember("brush/smoothing", v / 100.0); });
+        addSlider(T("Sensitivity"), 0, 100, qRound(m_canvas->pressureSensitivity() * 100),
+                  qRound(defaults::pressureSensitivity * 100), QStringLiteral(" %"),
+                  [this, remember](int v) { m_canvas->setPressureSensitivity(v / 100.0); remember("brush/sensitivity", v / 100.0); });
         break;
     case Tool::Eraser:
         addSlider(T("Size"), 1, 300, m_canvas->eraserSize(), defaults::eraserSize, QStringLiteral(" px"),

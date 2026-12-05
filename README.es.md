@@ -16,7 +16,7 @@ Estudio con una Wacom en Linux y extrañaba Leonardo, un cuaderno para Windows c
 
 ### Pincel con presión y suavizado
 
-La presión cambia el grosor del trazo. El suavizado viene activado: el pincel sigue al lápiz con un pequeño retraso, y la letra sale prolija aunque escribas rápido. Con Shift se traza una línea recta que se ajusta de a 15°. Tocando de nuevo la herramienta activa se abren sus opciones (tamaño, suavizado), que se recuerdan entre sesiones.
+La presión cambia el grosor del trazo. El suavizado viene activado. Filtra el temblor de la mano pero nunca se atrasa más que unos pocos píxeles detrás del lápiz, así que las letras no se deforman al escribir rápido, y los puntos se unen con curvas en vez de con rectas. Con Shift se traza una línea recta que se ajusta de a 15°. Tocando de nuevo la herramienta activa se abren sus opciones (tamaño, suavizado, sensibilidad a la presión), que se recuerdan entre sesiones.
 
 <img src="docs/screenshots/smoothing.gif" width="700" alt="Opciones del pincel y suavizado">
 
@@ -91,7 +91,7 @@ Si Ctrl+Espacio no hace zoom, probablemente tu método de entrada (IBus, por eje
 
 ## Cómo funciona
 
-Cada capa es un mapa disperso de tiles de 256×256 que solo se crean donde dibujás; por eso el lienzo es infinito sin gastar memoria de más. Deshacer guarda copias de los tiles que tocó un trazo y las vuelve a intercambiar. El pincel estampa círculos del tamaño que marca la presión a lo largo del recorrido, y el suavizado es un filtro exponencial que corre a 250 Hz, así el pincel sigue alcanzando al lápiz aunque este se quede quieto. Los archivos se guardan con `QSaveFile`: si algo falla a mitad del guardado, el archivo anterior queda intacto.
+Cada capa es un mapa disperso de tiles de 256×256 que solo se crean donde dibujás; por eso el lienzo es infinito sin gastar memoria de más. Deshacer guarda copias de los tiles que tocó un trazo y las vuelve a intercambiar. El pincel estampa círculos del tamaño que marca la presión a lo largo del recorrido, el suavizado es un filtro que se mide en distancia y no en tiempo (así el atraso queda acotado a cualquier velocidad), y los puntos suavizados se unen con curvas Catmull-Rom centrípetas. Los archivos se guardan con `QSaveFile`: si algo falla a mitad del guardado, el archivo anterior queda intacto.
 
 ## Próximamente
 

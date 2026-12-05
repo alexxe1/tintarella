@@ -16,7 +16,7 @@ I study with a Wacom tablet on Linux and kept missing Leonardo, a Windows notebo
 
 ### Brush with pressure and smoothing
 
-Pressure changes the stroke width. Smoothing is on by default: the brush trails the pen slightly, so handwriting comes out clean even when you write fast. Hold Shift for a straight line that snaps to 15° steps. Tap the active tool again to open its options (size, smoothing), which are remembered between sessions.
+Pressure changes the stroke width. Smoothing is on by default. It filters out hand tremor but never trails more than a few pixels behind the pen, so letters keep their shape when you write fast, and points are joined with curves instead of straight segments. Hold Shift for a straight line that snaps to 15° steps. Tap the active tool again to open its options (size, smoothing, pressure sensitivity), which are remembered between sessions.
 
 <img src="docs/screenshots/smoothing.gif" width="700" alt="Brush options and smoothing">
 
@@ -91,7 +91,7 @@ If Ctrl+Space doesn't zoom, your input method (IBus, for example) is probably us
 
 ## How it works
 
-Each layer is a sparse map of 256×256 tiles, created only where you draw, which is what makes the canvas infinite without eating memory. Undo stores copies of the tiles a stroke touched and swaps them back. The brush stamps pressure-sized dabs along the path, and smoothing is an exponential filter that runs at 250 Hz, so the brush keeps catching up with the pen even when it stops moving. Files are saved through `QSaveFile`, so a crash mid-save leaves the old file intact.
+Each layer is a sparse map of 256×256 tiles, created only where you draw, which is what makes the canvas infinite without eating memory. Undo stores copies of the tiles a stroke touched and swaps them back. The brush stamps pressure-sized dabs along the path, smoothing is a filter measured in distance rather than time (so lag stays bounded at any speed), and the smoothed points are joined with centripetal Catmull-Rom curves. Files are saved through `QSaveFile`, so a crash mid-save leaves the old file intact.
 
 ## Roadmap
 
