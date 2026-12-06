@@ -14,6 +14,7 @@ int main(int argc, char* argv[]) {
     const bool systemDark = QApplication::palette().color(QPalette::Window).lightness() < 128;
     QApplication::setOrganizationName(QStringLiteral("Tintarella"));
     QApplication::setApplicationName(QStringLiteral("Tintarella"));
+    QApplication::setApplicationVersion(QStringLiteral(TINTARELLA_VERSION));
     QApplication::setDesktopFileName(QStringLiteral("tintarella"));   // links the window to the .desktop file (dock icon)
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/app.svg")));
     QApplication::setStyle(QStringLiteral("Fusion"));   // Fusion respects custom palettes well

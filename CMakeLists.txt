@@ -7,7 +7,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Svg Network)
 
 add_executable(tintarella
     src/main.cpp
@@ -17,10 +17,12 @@ add_executable(tintarella
     src/ColorPicker.h src/ColorPicker.cpp
     src/Canvas.h src/Canvas.cpp
     src/MainWindow.h src/MainWindow.cpp
+    src/Updater.h src/Updater.cpp
     resources/resources.qrc
 )
 
-target_link_libraries(tintarella PRIVATE Qt6::Widgets Qt6::Svg)
+target_link_libraries(tintarella PRIVATE Qt6::Widgets Qt6::Svg Qt6::Network)
+target_compile_definitions(tintarella PRIVATE TINTARELLA_VERSION="${PROJECT_VERSION}")
 
 # No console window on Windows, and an .app bundle on macOS (needed by macdeployqt).
 set_target_properties(tintarella PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)

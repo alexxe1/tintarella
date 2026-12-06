@@ -28,7 +28,7 @@ jobs:
           cmake --build build -j
       - name: AppImage
         env:
-          EXTRA_QT_PLUGINS: svg
+          EXTRA_QT_PLUGINS: "svg;tls"
           APPIMAGE_EXTRACT_AND_RUN: 1
         run: |
           DESTDIR=AppDir cmake --install build --prefix /usr

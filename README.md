@@ -42,6 +42,7 @@ Ctrl+V pastes an image from the clipboard as a floating object you can place and
 - Mirror mode: the brush and eraser repeat your strokes across a vertical and/or horizontal axis you can drag, handy for symmetric drawings
 - An eyedropper with a magnifier that shows the exact color before you pick it
 - Light and dark themes, or follow the system
+- Built-in updater: checks GitHub for a new release (once a day, can be turned off in About) and replaces itself
 - English and Spanish interface
 - Its own `.tnt` format, saved atomically, plus PNG and PDF export
 
@@ -65,7 +66,7 @@ Ctrl+A selects everything on the layer, Ctrl+D deselects, Enter and Esc confirm 
 
 ## Building
 
-You need a C++20 compiler, CMake 3.21 and Qt 6 (Widgets and Svg). On Ubuntu or Debian:
+You need a C++20 compiler, CMake 3.21 and Qt 6 (Widgets, Svg and Network). On Ubuntu or Debian:
 
 ```bash
 sudo apt install build-essential cmake qt6-base-dev qt6-svg-dev libgl-dev

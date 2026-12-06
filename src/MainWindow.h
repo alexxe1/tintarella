@@ -3,6 +3,7 @@
 #include "Canvas.h"
 #include "Document.h"
 #include "Theme.h"
+#include "Updater.h"
 
 #include <QMainWindow>
 #include <QPointer>
@@ -77,6 +78,9 @@ private:
     QToolButton* makeButton(const QString& icon, const QString& tip, QWidget* parent);
     void addToolButton(QWidget* panel, const QString& icon, const QString& tip, Tool tool);
     void showToast(const QString& text);
+    void checkForUpdates(bool manual);
+    void offerUpdate(const Updater::Release& release);
+    void downloadUpdate(const Updater::Release& release);
     void showToolPopup(Tool tool, QToolButton* anchor);
     void closeToolPopup();
     void showColorPicker();
@@ -121,6 +125,8 @@ private:
     QLabel* m_zoomLabel = nullptr;
     QLabel* m_toast = nullptr;        // short notice over the canvas
     QTimer* m_toastTimer = nullptr;
+    Updater* m_updater = nullptr;
+    bool m_manualUpdateCheck = false;   // the user asked (menu) vs. the automatic check at startup
 
     SwatchButton* m_swatches[2] = {nullptr, nullptr};
     QColor m_colors[2] = {QColor(30, 30, 30), Qt::white};   // primary, secondary

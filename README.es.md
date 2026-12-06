@@ -42,6 +42,7 @@ Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubi
 - Modo espejo: el pincel y la goma repiten tus trazos respecto de un eje vertical y/o horizontal que se puede arrastrar, útil para dibujos simétricos
 - Cuentagotas con lupa que muestra el color exacto antes de tomarlo
 - Tema claro, oscuro o según el sistema
+- Actualizador integrado: busca una versión nueva en GitHub (una vez por día, se puede apagar en Acerca de) y se reemplaza sola
 - Interfaz en inglés y español
 - Formato propio `.tnt` con guardado atómico, y exportación a PNG y PDF
 
@@ -65,7 +66,7 @@ Ctrl+A selecciona todo lo de la capa, Ctrl+D deselecciona, Enter y Esc confirman
 
 ## Compilar
 
-Hace falta un compilador C++20, CMake 3.21 y Qt 6 (Widgets y Svg). En Ubuntu o Debian:
+Hace falta un compilador C++20, CMake 3.21 y Qt 6 (Widgets, Svg y Network). En Ubuntu o Debian:
 
 ```bash
 sudo apt install build-essential cmake qt6-base-dev qt6-svg-dev libgl-dev

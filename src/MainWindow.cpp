@@ -10,6 +10,10 @@
 #include <QColorDialog>
 #include <QEvent>
 #include <QCloseEvent>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QProgressDialog>
+#include <QPushButton>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -404,6 +408,37 @@ void MainWindow::buildMenus() {
                 .arg(T("Raster notebook for graphics tablets."),
                      T("Space: pan · Ctrl+Space: zoom · Shift: straight line"),
                      T("B: brush · E: eraser · G: fill · U: shapes · I: eyedropper · H: hand · M: select · L: lasso · W: wand · X: toggle active color")));
+    });
+
+    about->addSeparator();
+    about->addAction(T("Check for updates..."), this, [this] { checkForUpdates(true); });
+    QAction* autoUpdate = about->addAction(T("Check for updates automatically"));
+    autoUpdate->setCheckable(true);
+    autoUpdate->setChecked(QSettings().value(QStringLiteral("updates/auto"), true).toBool());
+    connect(autoUpdate, &QAction::toggled, this,
+            [](bool on) { QSettings().setValue(QStringLiteral("updates/auto"), on); });
+
+    m_updater = new Updater(this);
+    connect(m_updater, &Updater::checked, this, [this](bool newer, const Updater::Release& release) {
+        if (newer)
+            offerUpdate(release);
+        else if (m_manualUpdateCheck)
+            QMessageBox::information(this, T("Updates"),
+                                     T("You have the latest version (%1).").arg(Updater::currentVersion()));
+    });
+    connect(m_updater, &Updater::checkFailed, this, [this](const QString& why) {
+        if (m_manualUpdateCheck)
+            QMessageBox::warning(this, T("Updates"), T("Could not check for updates: %1").arg(why));
+    });
+    // A quiet check a few seconds after starting, at most once a day.
+    QTimer::singleShot(4000, this, [this] {
+        QSettings s;
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        if (!s.value(QStringLiteral("updates/auto"), true).toBool()
+            || now - s.value(QStringLiteral("updates/lastCheck"), 0).toLongLong() < 24 * 3600)
+            return;
+        s.setValue(QStringLiteral("updates/lastCheck"), now);
+        checkForUpdates(false);
     });
 
     // Tool shortcuts, active across the whole window.
@@ -1093,6 +1128,72 @@ bool MainWindow::maybeSave() {
     if (answer == QMessageBox::Save)
         return saveDocument();
     return answer == QMessageBox::Discard;
+}
+
+// ---------------------------------------------------------------- updates
+
+void MainWindow::checkForUpdates(bool manual) {
+    m_manualUpdateCheck = manual;
+    m_updater->check();
+}
+
+// Shows what is new and, if the app can replace itself, offers to do it.
+void MainWindow::offerUpdate(const Updater::Release& release) {
+    const bool direct = m_updater->canReplaceItself() && !release.assetUrl.isEmpty();
+    QMessageBox box(this);
+    box.setWindowTitle(T("Updates"));
+    box.setIcon(QMessageBox::Information);
+    box.setText(T("Tintarella %1 is available (you have %2).").arg(release.version, Updater::currentVersion()));
+    if (!release.notes.isEmpty())
+        box.setDetailedText(release.notes);
+    QAbstractButton* go = box.addButton(direct ? T("Update now") : T("Open download page"), QMessageBox::AcceptRole);
+    box.addButton(T("Later"), QMessageBox::RejectRole);
+    box.exec();
+    if (box.clickedButton() != go)
+        return;
+    if (direct)
+        downloadUpdate(release);
+    else
+        QDesktopServices::openUrl(release.pageUrl);
+}
+
+void MainWindow::downloadUpdate(const Updater::Release& release) {
+    auto* progress = new QProgressDialog(T("Downloading the update..."), T("Cancel"), 0, 100, this);
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setMinimumDuration(0);
+    progress->setMinimumWidth(380);
+    progress->setAutoClose(false);
+    progress->setAutoReset(false);
+    progress->setAttribute(Qt::WA_DeleteOnClose);
+    progress->setValue(0);
+    // The connections to the updater live only as long as the dialog.
+    auto onProgress = connect(m_updater, &Updater::progress, progress, [progress](qint64 done, qint64 total) {
+        if (total > 0)
+            progress->setValue(int(100 * done / total));
+    });
+    connect(progress, &QProgressDialog::canceled, m_updater, &Updater::cancel);
+    connect(m_updater, &Updater::failed, progress, [this, progress, release](const QString& why) {
+        progress->close();
+        QMessageBox box(this);
+        box.setWindowTitle(T("Updates"));
+        box.setIcon(QMessageBox::Warning);
+        box.setText(T("The update could not be installed: %1").arg(why));
+        QAbstractButton* page = box.addButton(T("Open download page"), QMessageBox::AcceptRole);
+        box.addButton(T("Close"), QMessageBox::RejectRole);
+        box.exec();
+        if (box.clickedButton() == page)
+            QDesktopServices::openUrl(release.pageUrl);
+    });
+    connect(m_updater, &Updater::downloaded, progress, [this, progress] {
+        progress->close();
+        const auto answer = QMessageBox::question(this, T("Updates"),
+            T("The update is ready. Restart Tintarella now to finish? Your work will be saved first if you ask."),
+            QMessageBox::Yes | QMessageBox::No);
+        if (answer == QMessageBox::Yes && close())   // close() asks about unsaved changes
+            m_updater->applyAndQuit();
+    });
+    Q_UNUSED(onProgress);
+    m_updater->download(release);
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
