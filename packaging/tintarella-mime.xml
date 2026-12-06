@@ -4,6 +4,8 @@
     <comment>Tintarella notebook</comment>
     <comment xml:lang="es">Cuaderno de Tintarella</comment>
     <icon name="application-x-tintarella"/>
+    <!-- Also the "generic" icon: otherwise themes that have application-x-generic show that one instead. -->
+    <generic-icon name="application-x-tintarella"/>
     <glob pattern="*.tnt"/>
   </mime-type>
 </mime-info>
