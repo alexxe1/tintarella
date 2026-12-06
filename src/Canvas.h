@@ -134,7 +134,8 @@ private:
     void stampSegment(QPointF a, double pa, QPointF b, double pb);
     double dabRadius(double pressure) const;
     QPointF snappedLineEnd(QPointF canvasPos) const;
-    QImage exportImage(QRect* area) const;   // the drawing (or the selection) as it will be exported
+    QImage exportImage(QRect* area) const;
+    bool shiftGuideVisible() const;   // the drawing (or the selection) as it will be exported
     QPointF shapeEnd(QPointF canvasPos, bool constrain) const;   // end of the shape (Shift = square/circle or 15 degrees)
     void paintShape(QPainter& p, QPointF a, QPointF b) const;     // draws the shape in canvas coordinates
     bool layerLocked();   // if the current layer is locked: warns and returns true
@@ -197,6 +198,7 @@ private:
 
     Drag m_drag = Drag::None;
     bool m_spaceHeld = false;
+    bool m_shiftHeld = false;   // shows the straight-line guide before touching
     bool m_tabletDown = false;
     bool m_tabletOnPanel = false;   // the current pen touch started over a floating panel
     bool m_erasing = false;

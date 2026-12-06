@@ -326,6 +326,9 @@ void MainWindow::buildMenus() {
     QMenu* file = menuBar()->addMenu(T("&File"));
     file->addAction(T("New"), QKeySequence::New, this, &MainWindow::newDocument);
     file->addAction(T("Open…"), QKeySequence::Open, this, &MainWindow::openDocument);
+    m_recentMenu = file->addMenu(T("Open recent"));
+    connect(m_recentMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildRecentMenu);
+    rebuildRecentMenu();
     file->addAction(T("Save"), QKeySequence::Save, this, &MainWindow::saveDocument);
     file->addAction(T("Save as…"), QKeySequence::SaveAs, this, &MainWindow::saveDocumentAs);
     file->addSeparator();
@@ -1222,23 +1225,61 @@ void MainWindow::newDocument() {
 }
 
 void MainWindow::openDocument() {
-    if (!maybeSave())
-        return;
     const QString dir = m_path.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
                                          : QFileInfo(m_path).absolutePath();
-    const QString path = QFileDialog::getOpenFileName(this, T("Open"), dir, fileFilter());
-    if (path.isEmpty())
+    if (!maybeSave())
         return;
+    const QString path = QFileDialog::getOpenFileName(this, T("Open"), dir, fileFilter());
+    if (!path.isEmpty())
+        openPath(path, false);   // unsaved changes were already handled
+}
+
+bool MainWindow::openPath(const QString& path, bool askToSave) {
+    if (askToSave && !maybeSave())
+        return false;
     QString error;
     if (!m_doc.load(path, &error)) {
         QMessageBox::warning(this, T("Could not open"), error);
-        return;
+        return false;
     }
     m_path = path;
     m_savedRevision = m_doc.revision();
     refreshLayers();
     m_canvas->fitContent();
     updateTitle();
+    addRecentFile(path);
+    return true;
+}
+
+// ---- recent files (the last 10, newest first, stored in QSettings)
+
+void MainWindow::addRecentFile(const QString& path) {
+    QSettings s;
+    QStringList files = s.value(QStringLiteral("recentFiles")).toStringList();
+    const QString full = QFileInfo(path).absoluteFilePath();
+    files.removeAll(full);
+    files.prepend(full);
+    while (files.size() > 10)
+        files.removeLast();
+    s.setValue(QStringLiteral("recentFiles"), files);
+}
+
+void MainWindow::rebuildRecentMenu() {
+    m_recentMenu->clear();
+    const QStringList files = QSettings().value(QStringLiteral("recentFiles")).toStringList();
+    for (const QString& file : files) {
+        const QFileInfo info(file);
+        // Name first; the folder helps tell apart files with the same name.
+        QAction* a = m_recentMenu->addAction(QStringLiteral("%1   —   %2").arg(info.fileName(), info.absolutePath()));
+        a->setEnabled(info.exists());   // moved or deleted files stay listed but greyed out
+        connect(a, &QAction::triggered, this, [this, file] { openPath(file); });
+    }
+    if (files.isEmpty()) {
+        m_recentMenu->addAction(T("No recent files"))->setEnabled(false);
+        return;
+    }
+    m_recentMenu->addSeparator();
+    m_recentMenu->addAction(T("Clear list"), this, [] { QSettings().remove(QStringLiteral("recentFiles")); });
 }
 
 bool MainWindow::writeTo(const QString& path) {
@@ -1251,6 +1292,7 @@ bool MainWindow::writeTo(const QString& path) {
     m_path = path;
     m_savedRevision = m_doc.revision();
     updateTitle();
+    addRecentFile(path);
     return true;
 }
 

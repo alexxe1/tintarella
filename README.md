@@ -44,7 +44,7 @@ Ctrl+V pastes an image from the clipboard as a floating object you can place and
 - Light and dark themes, or follow the system
 - Built-in updater: checks GitHub for a new release (once a day, can be turned off in About) and replaces itself
 - English and Spanish interface
-- Its own `.tnt` format, saved atomically, plus PNG and PDF export
+- Its own `.tnt` format, saved atomically, with its own file icon and an Open recent menu, plus PNG and PDF export
 
 ## Shortcuts
 

@@ -65,6 +65,7 @@ class MainWindow : public QMainWindow {
 
 public:
     explicit MainWindow(bool systemDark);
+    bool openPath(const QString& path, bool askToSave = true);   // false if not opened
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -99,6 +100,8 @@ private:
     void cutSelection();
     void newDocument();
     void openDocument();
+    void rebuildRecentMenu();
+    void addRecentFile(const QString& path);
     bool saveDocument();
     bool saveDocumentAs();
     bool writeTo(const QString& path);
@@ -126,6 +129,7 @@ private:
     QLabel* m_toast = nullptr;        // short notice over the canvas
     QTimer* m_toastTimer = nullptr;
     Updater* m_updater = nullptr;
+    QMenu* m_recentMenu = nullptr;
     bool m_manualUpdateCheck = false;   // the user asked (menu) vs. the automatic check at startup
 
     SwatchButton* m_swatches[2] = {nullptr, nullptr};

@@ -371,6 +371,16 @@ void Canvas::paintEvent(QPaintEvent* event) {
         p.drawPath(outline);
     }
 
+    // Shift held before touching: a cross through the pointer (horizontal and vertical guides)
+    if (shiftGuideVisible()) {
+        p.save();
+        QPen guide(m_accent, 1.5, Qt::DashLine);
+        guide.setDashPattern({6, 5});
+        p.setPen(guide);
+        p.drawLine(QPointF(0, m_hoverPos.y()), QPointF(width(), m_hoverPos.y()));
+        p.drawLine(QPointF(m_hoverPos.x(), 0), QPointF(m_hoverPos.x(), height()));
+        p.restore();
+    }
     // Straight line: a thin guide across the whole view, so you see where the line is heading
     if (m_drag == Drag::Line) {
         const QPointF a = toWidget(m_lineStart), b = toWidget(m_lineEnd);
@@ -1244,7 +1254,9 @@ void Canvas::setHover(QPointF pos, bool valid) {
     m_hoverValid = valid;
     if (valid)
         dirty |= ringRect();
-    if (!dirty.isNull())
+    if (m_shiftHeld)
+        update();   // the Shift guide crosses the whole view
+    else if (!dirty.isNull())
         update(dirty);
     if (valid && !m_floating && m_drag == Drag::None && (m_mirrorV || m_mirrorH)
         && (m_tool == Tool::Brush || m_tool == Tool::Eraser) && !m_spaceHeld) {
@@ -1376,7 +1388,16 @@ void Canvas::wheelEvent(QWheelEvent* event) {
     event->accept();
 }
 
+bool Canvas::shiftGuideVisible() const {
+    return m_shiftHeld && m_hoverValid && m_drag == Drag::None && !m_floating && !m_spaceHeld
+        && (m_tool == Tool::Brush || m_tool == Tool::Eraser);
+}
+
 void Canvas::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Shift && !event->isAutoRepeat()) {
+        m_shiftHeld = true;
+        update();
+    }
     if (!m_floating && hasSelection()) {
         if (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) {
             deleteSelection();
@@ -1414,6 +1435,10 @@ void Canvas::keyPressEvent(QKeyEvent* event) {
 }
 
 void Canvas::keyReleaseEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Shift && !event->isAutoRepeat()) {
+        m_shiftHeld = false;
+        update();
+    }
     if (event->key() == Qt::Key_Space) {
         if (!event->isAutoRepeat()) {
             m_spaceHeld = false;
@@ -1443,7 +1468,9 @@ void Canvas::leaveEvent(QEvent* event) {
 void Canvas::focusOutEvent(QFocusEvent* event) {
     // If focus is lost with Space held, the "release" never arrives.
     m_spaceHeld = false;
+    m_shiftHeld = false;
     updateCursor();
+    update();
     QWidget::focusOutEvent(event);
 }
 

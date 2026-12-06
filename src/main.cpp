@@ -2,11 +2,54 @@
 #include "MainWindow.h"
 
 #include <QApplication>
+#include <QFileOpenEvent>
 #include <QIcon>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QSettings>
 #include <QTranslator>
+
+#ifdef Q_OS_WIN
+#include <QDir>
+#include <shlobj.h>   // SHChangeNotify
+#endif
+
+namespace {
+
+// macOS sends a double-clicked .tnt as an event instead of a command-line argument.
+class FileOpenFilter : public QObject {
+public:
+    explicit FileOpenFilter(MainWindow* window) : QObject(window), m_window(window) {}
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::FileOpen) {
+            m_window->openPath(static_cast<QFileOpenEvent*>(event)->file());
+            return true;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+private:
+    MainWindow* m_window;
+};
+
+#ifdef Q_OS_WIN
+// Windows: .tnt files open with this program and show the document icon stored in the .exe
+// (only for the current user, so no administrator rights are needed).
+void registerFileType() {
+    const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    const QString command = QStringLiteral("\"%1\" \"%2\"").arg(exe, QStringLiteral("%1"));
+    QSettings classes(QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes"), QSettings::NativeFormat);
+    if (classes.value(QStringLiteral("Tintarella.Document/shell/open/command/.")).toString() == command)
+        return;   // already registered for this copy of the program
+    classes.setValue(QStringLiteral(".tnt/."), QStringLiteral("Tintarella.Document"));
+    classes.setValue(QStringLiteral("Tintarella.Document/."), QStringLiteral("Tintarella notebook"));
+    classes.setValue(QStringLiteral("Tintarella.Document/DefaultIcon/."), exe + QStringLiteral(",1"));
+    classes.setValue(QStringLiteral("Tintarella.Document/shell/open/command/."), command);
+    classes.sync();
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
+#endif
+
+} // namespace
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
@@ -29,6 +72,14 @@ int main(int argc, char* argv[]) {
         QApplication::installTranslator(&qtTranslator);
 
     MainWindow window(systemDark);
+    app.installEventFilter(new FileOpenFilter(&window));
     window.show();
+#ifdef Q_OS_WIN
+    registerFileType();
+#endif
+    // A file passed on the command line (double click in the file manager).
+    const QStringList args = QApplication::arguments();
+    if (args.size() > 1)
+        window.openPath(args.at(1));
     return QApplication::exec();
 }

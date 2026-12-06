@@ -44,7 +44,7 @@ Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubi
 - Tema claro, oscuro o según el sistema
 - Actualizador integrado: busca una versión nueva en GitHub (una vez por día, se puede apagar en Acerca de) y se reemplaza sola
 - Interfaz en inglés y español
-- Formato propio `.tnt` con guardado atómico, y exportación a PNG y PDF
+- Formato propio `.tnt` con guardado atómico, ícono propio para los archivos y menú Abrir reciente, y exportación a PNG y PDF
 
 ## Atajos
 
