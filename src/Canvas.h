@@ -89,7 +89,8 @@ public:
     void transformLayer();   // lifts the current layer's content so it can be moved/scaled
     void undo();
     void redo();
-    void exportPng(const QString& path);
+    // Both export only the selection when there is one.
+    bool exportPng(const QString& path);
     bool exportPdf(const QString& path);   // a single page the size of the drawing
 
 signals:
@@ -133,6 +134,7 @@ private:
     void stampSegment(QPointF a, double pa, QPointF b, double pb);
     double dabRadius(double pressure) const;
     QPointF snappedLineEnd(QPointF canvasPos) const;
+    QImage exportImage(QRect* area) const;   // the drawing (or the selection) as it will be exported
     QPointF shapeEnd(QPointF canvasPos, bool constrain) const;   // end of the shape (Shift = square/circle or 15 degrees)
     void paintShape(QPainter& p, QPointF a, QPointF b) const;     // draws the shape in canvas coordinates
     bool layerLocked();   // if the current layer is locked: warns and returns true

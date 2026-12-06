@@ -62,7 +62,7 @@ Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubi
 | Ctrl+V | Pegar imagen |
 | Ctrl+Z, Ctrl+Shift+Z | Deshacer, rehacer |
 
-Ctrl+A selecciona todo lo de la capa, Ctrl+D deselecciona, Enter y Esc confirman o cancelan una imagen flotante, y Ctrl+Shift+E exporta un PNG y Ctrl+Shift+P un PDF. El botón derecho del mouse toma un color.
+Ctrl+A selecciona todo lo de la capa, Ctrl+D deselecciona, Enter y Esc confirman o cancelan una imagen flotante, y Ctrl+Shift+E exporta un PNG y Ctrl+Shift+P un PDF (solo la selección, si hay una). El botón derecho del mouse toma un color.
 
 ## Compilar
 

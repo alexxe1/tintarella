@@ -62,7 +62,7 @@ Ctrl+V pastes an image from the clipboard as a floating object you can place and
 | Ctrl+V | Paste image |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 
-Ctrl+A selects everything on the layer, Ctrl+D deselects, Enter and Esc confirm or cancel a floating image, and Ctrl+Shift+E exports a PNG and Ctrl+Shift+P a PDF. The right mouse button picks a color.
+Ctrl+A selects everything on the layer, Ctrl+D deselects, Enter and Esc confirm or cancel a floating image, and Ctrl+Shift+E exports a PNG and Ctrl+Shift+P a PDF (only the selection, if there is one). The right mouse button picks a color.
 
 ## Building
 

@@ -371,6 +371,22 @@ void Canvas::paintEvent(QPaintEvent* event) {
         p.drawPath(outline);
     }
 
+    // Straight line: a thin guide across the whole view, so you see where the line is heading
+    if (m_drag == Drag::Line) {
+        const QPointF a = toWidget(m_lineStart), b = toWidget(m_lineEnd);
+        const QPointF d = b - a;
+        const double len = std::hypot(d.x(), d.y());
+        if (len > 2.0) {
+            const QPointF reach = d / len * std::hypot(width(), height()) * 2.0;   // longer than the view
+            p.save();
+            p.setRenderHint(QPainter::Antialiasing);
+            QPen guide(m_accent, 1.5, Qt::DashLine);
+            guide.setDashPattern({6, 5});
+            p.setPen(guide);
+            p.drawLine(a - reach, a + reach);
+            p.restore();
+        }
+    }
     // Straight line preview
     if (m_drag == Drag::Line) {
         const QColor c = m_erasing ? QColor(200, 200, 200, 160) : m_color;
@@ -1735,21 +1751,45 @@ void Canvas::redo() {
     }
 }
 
-void Canvas::exportPng(const QString& path) {
+// What gets exported: the drawing with a margin, or only the selection if there is one
+// (in a PNG what lies outside a lasso shape stays transparent).
+QImage Canvas::exportImage(QRect* area) const {
+    if (hasSelection()) {
+        *area = m_doc->selection.boundingRect().toAlignedRect();
+        QImage img = m_doc->render(*area, m_paper);
+        QImage mask(area->size(), QImage::Format_ARGB32_Premultiplied);
+        mask.fill(Qt::transparent);
+        {
+            QPainter mp(&mask);
+            mp.setRenderHint(QPainter::Antialiasing);
+            mp.fillPath(m_doc->selection.translated(-area->topLeft()), Qt::white);
+        }
+        img = img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        QPainter p(&img);
+        p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+        p.drawImage(0, 0, mask);
+        return img;
+    }
     const QRect bounds = m_doc->bounds();
     if (bounds.isNull())
-        return;
-    m_doc->render(bounds.adjusted(-20, -20, 20, 20), m_paper).save(path, "PNG");
+        return {};
+    *area = bounds.adjusted(-20, -20, 20, 20);
+    return m_doc->render(*area, m_paper);
 }
 
-// Single-page PDF the size of the drawing (plus a margin), with the theme's plain background.
+bool Canvas::exportPng(const QString& path) {
+    QRect area;
+    const QImage img = exportImage(&area);
+    return !img.isNull() && img.save(path, "PNG");
+}
+
+// Single-page PDF the size of the drawing (plus a margin) or of the selection.
 // Each canvas pixel is 1/96 inch: at 100% zoom it looks the same size as on screen.
 bool Canvas::exportPdf(const QString& path) {
-    const QRect bounds = m_doc->bounds();
-    if (bounds.isNull())
+    QRect area;
+    const QImage img = exportImage(&area);
+    if (img.isNull())
         return false;
-    const QRect area = bounds.adjusted(-20, -20, 20, 20);
-    const QImage img = m_doc->render(area, m_paper);
 
     QPdfWriter pdf(path);
     pdf.setResolution(96);

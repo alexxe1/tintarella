@@ -1076,11 +1076,12 @@ void MainWindow::paste() {
 
 void MainWindow::exportPdf() {
     m_canvas->commitFloating();
-    if (m_doc.bounds().isNull()) {
+    const bool selection = m_canvas->hasSelection();   // with a selection, only that part is exported
+    if (!selection && m_doc.bounds().isNull()) {
         QMessageBox::information(this, T("Export"), T("The canvas is empty."));
         return;
     }
-    QString path = QFileDialog::getSaveFileName(this, T("Export PDF"),
+    QString path = QFileDialog::getSaveFileName(this, selection ? T("Export selection as PDF") : T("Export PDF"),
                                                 T("untitled") + QStringLiteral(".pdf"), QStringLiteral("PDF (*.pdf)"));
     if (path.isEmpty())
         return;
@@ -1088,21 +1089,27 @@ void MainWindow::exportPdf() {
         path += QStringLiteral(".pdf");
     if (!m_canvas->exportPdf(path))
         QMessageBox::warning(this, T("Export"), T("Could not save") + QStringLiteral(": ") + path);
+    else if (selection)
+        showToast(T("Exported only the selection."));
 }
 
 void MainWindow::exportPng() {
     m_canvas->commitFloating();
-    if (m_doc.bounds().isNull()) {
+    const bool selection = m_canvas->hasSelection();   // with a selection, only that part is exported
+    if (!selection && m_doc.bounds().isNull()) {
         QMessageBox::information(this, T("Export"), T("The canvas is empty."));
         return;
     }
-    QString path = QFileDialog::getSaveFileName(this, T("Export PNG"),
+    QString path = QFileDialog::getSaveFileName(this, selection ? T("Export selection as PNG") : T("Export PNG"),
                                                 T("untitled") + QStringLiteral(".png"), QStringLiteral("PNG (*.png)"));
     if (path.isEmpty())
         return;
     if (!path.endsWith(QStringLiteral(".png"), Qt::CaseInsensitive))
         path += QStringLiteral(".png");
-    m_canvas->exportPng(path);
+    if (!m_canvas->exportPng(path))
+        QMessageBox::warning(this, T("Export"), T("Could not save") + QStringLiteral(": ") + path);
+    else if (selection)
+        showToast(T("Exported only the selection."));
 }
 
 // ---------------------------------------------------------------- files
