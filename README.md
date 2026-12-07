@@ -16,7 +16,7 @@ I study with a Wacom tablet on Linux and kept missing Leonardo, a Windows notebo
 
 ### Brush with pressure and smoothing
 
-Pressure changes the stroke width. Smoothing is on by default. It filters out hand tremor but never trails more than a few pixels behind the pen, so letters keep their shape when you write fast, and points are joined with curves instead of straight segments. Hold Shift for a straight line that snaps to 15° steps. Tap the active tool again to open its options (size, smoothing, pressure sensitivity), which are remembered between sessions.
+Pressure changes the stroke width. Smoothing is on by default. It filters out hand tremor but never trails more than a few pixels behind the pen, so letters keep their shape when you write fast, and points are joined with curves instead of straight segments. Hold Shift for a straight line that snaps to 45° steps. Tap the active tool again to open its options (size, smoothing, pressure sensitivity), which are remembered between sessions.
 
 <img src="docs/screenshots/smoothing.gif" width="700" alt="Brush options and smoothing">
 

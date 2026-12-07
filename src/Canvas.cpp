@@ -23,7 +23,8 @@ namespace {
 
 constexpr double kMinZoom = 0.05;
 constexpr double kMaxZoom = 32.0;
-constexpr double kSnapDegrees = 15.0;          // angle steps of the Shift line
+constexpr double kSnapDegrees = 15.0;          // angle steps for shapes and rotation (Shift)
+constexpr double kLineSnapDegrees = 45.0;      // angle steps of the brush's Shift line
 constexpr double kMaxLagPx = 16.0;             // how far (screen px) the brush may lag behind the pen at maximum smoothing
 constexpr double kCatchUpMs = 90.0;            // with the pen still, the brush catches up in about this time
 constexpr double kHandleHit = 30.0;            // radius (screen px) to grab a corner
@@ -638,7 +639,7 @@ void Canvas::drawCurve(int from) {
 QPointF Canvas::snappedLineEnd(QPointF c) const {
     const QPointF v = c - m_lineStart;
     const double len = std::hypot(v.x(), v.y());
-    const double step = kSnapDegrees * std::numbers::pi / 180.0;
+    const double step = kLineSnapDegrees * std::numbers::pi / 180.0;
     const double angle = std::round(std::atan2(v.y(), v.x()) / step) * step;
     return m_lineStart + QPointF(std::cos(angle), std::sin(angle)) * len;
 }

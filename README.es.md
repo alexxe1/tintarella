@@ -16,7 +16,7 @@ Estudio con una Wacom en Linux y extrañaba Leonardo, un cuaderno para Windows c
 
 ### Pincel con presión y suavizado
 
-La presión cambia el grosor del trazo. El suavizado viene activado. Filtra el temblor de la mano pero nunca se atrasa más que unos pocos píxeles detrás del lápiz, así que las letras no se deforman al escribir rápido, y los puntos se unen con curvas en vez de con rectas. Con Shift se traza una línea recta que se ajusta de a 15°. Tocando de nuevo la herramienta activa se abren sus opciones (tamaño, suavizado, sensibilidad a la presión), que se recuerdan entre sesiones.
+La presión cambia el grosor del trazo. El suavizado viene activado. Filtra el temblor de la mano pero nunca se atrasa más que unos pocos píxeles detrás del lápiz, así que las letras no se deforman al escribir rápido, y los puntos se unen con curvas en vez de con rectas. Con Shift se traza una línea recta que se ajusta de a 45°. Tocando de nuevo la herramienta activa se abren sus opciones (tamaño, suavizado, sensibilidad a la presión), que se recuerdan entre sesiones.
 
 <img src="docs/screenshots/smoothing.gif" width="700" alt="Opciones del pincel y suavizado">
 
