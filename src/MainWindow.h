@@ -17,6 +17,7 @@ class QFrame;
 class QLabel;
 class QTimer;
 class QListWidget;
+class QSlider;
 class LayerDelegate;
 class ColorPicker;
 
@@ -144,6 +145,9 @@ private:
 
     std::map<Tool, QToolButton*> m_toolButtons;
     QListWidget* m_layerList = nullptr;
+    QSlider* m_opacitySlider = nullptr;   // opacity of the current layer
+    QLabel* m_opacityValue = nullptr;
+    void syncOpacitySlider();
     bool m_refreshingLayers = false;
     unsigned long long m_thumbRevision = ~0ull;   // revision the thumbnails were drawn at
 };

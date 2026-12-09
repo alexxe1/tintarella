@@ -176,7 +176,17 @@ public:
         (locked ? m_lockOn : m_lockOff).paint(p, lockRect(row));
         p->setPen(visible ? m_theme.ink : m_theme.muted);
         p->setFont(opt.font);
-        const QRect text = textRect(row);
+        QRect text = textRect(row);
+        // Opacity below 100%: shown small, at the right end of the name.
+        const int percent = index.data(Qt::UserRole + 2).isValid() ? index.data(Qt::UserRole + 2).toInt() : 100;
+        if (percent < 100) {
+            const QString label = QStringLiteral("%1%").arg(percent);
+            const int w = opt.fontMetrics.horizontalAdvance(label) + 6;
+            p->setPen(m_theme.muted);
+            p->drawText(QRect(text.right() - w, text.y(), w, text.height()), Qt::AlignVCenter | Qt::AlignRight, label);
+            text.setRight(text.right() - w - 4);
+            p->setPen(visible ? m_theme.ink : m_theme.muted);
+        }
         p->drawText(text, Qt::AlignVCenter | Qt::AlignLeft,
                     opt.fontMetrics.elidedText(index.data().toString(), Qt::ElideRight, text.width()));
         p->restore();
@@ -579,6 +589,32 @@ void MainWindow::buildOverlays() {
     m_layerList->setToolTip(T("Double-click to rename · eye = show or hide"));
     layersLayout->addWidget(title);
     layersLayout->addWidget(m_layerList);
+    // Opacity of the current layer: label, slider and value on one row.
+    auto* opacityRow = new QWidget(m_layersPanel);
+    auto* opacityLayout = new QHBoxLayout(opacityRow);
+    opacityLayout->setContentsMargins(4, 0, 4, 0);
+    m_opacitySlider = new QSlider(Qt::Horizontal, opacityRow);
+    m_opacitySlider->setRange(0, 100);
+    m_opacitySlider->setFocusPolicy(Qt::NoFocus);   // focus stays on the canvas (for Space)
+    m_opacityValue = new QLabel(opacityRow);
+    m_opacityValue->setMinimumWidth(48);
+    m_opacityValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    opacityLayout->addWidget(new QLabel(T("Opacity"), opacityRow));
+    opacityLayout->addWidget(m_opacitySlider, 1);
+    opacityLayout->addWidget(m_opacityValue);
+    layersLayout->addWidget(opacityRow);
+    connect(m_opacitySlider, &QSlider::valueChanged, this, [this](int v) {
+        m_opacityValue->setText(QStringLiteral("%1%").arg(v));
+        if (m_refreshingLayers)
+            return;
+        m_doc.currentLayer().opacity = v / 100.0;
+        m_doc.markChanged();
+        m_refreshingLayers = true;   // changing an item's data fires itemChanged
+        if (QListWidgetItem* item = m_layerList->item(layerIndexForRow(m_doc.current)))
+            item->setData(Qt::UserRole + 2, v);
+        m_refreshingLayers = false;
+        m_canvas->update();
+    });
     // A single row at the bottom: + − on the left (joined) and duplicate / merge on the right.
     auto* layerButtons = new QWidget(m_layersPanel);
     auto* buttonsRow = new QHBoxLayout(layerButtons);
@@ -662,7 +698,8 @@ void MainWindow::buildOverlays() {
     connect(m_layerList, &QListWidget::currentRowChanged, this, [this](int row) {
         if (!m_refreshingLayers && row >= 0) {
             m_doc.current = layerIndexForRow(row);
-            }
+            syncOpacitySlider();
+        }
     });
     connect(m_layerList, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (m_refreshingLayers)
@@ -1023,10 +1060,20 @@ void MainWindow::refreshLayers() {
         item->setFlags(item->flags() | Qt::ItemIsEditable);
         item->setData(Qt::UserRole, layer.visible);
         item->setData(Qt::UserRole + 1, layer.locked);
+        item->setData(Qt::UserRole + 2, qRound(layer.opacity * 100));
     }
     m_layerList->setCurrentRow(layerIndexForRow(m_doc.current));
     m_refreshingLayers = false;
+    syncOpacitySlider();
     updateLayerThumbnails();
+}
+
+// Puts the slider at the current layer's opacity without changing the layer.
+void MainWindow::syncOpacitySlider() {
+    const bool was = std::exchange(m_refreshingLayers, true);
+    m_opacitySlider->setValue(qRound(m_doc.currentLayer().opacity * 100));
+    m_opacityValue->setText(QStringLiteral("%1%").arg(m_opacitySlider->value()));
+    m_refreshingLayers = was;
 }
 
 // Thumbnail of each layer (all with the same framing: what is drawn in the document).
