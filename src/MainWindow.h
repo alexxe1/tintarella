@@ -129,6 +129,7 @@ private:
     QFrame* m_textPanel = nullptr;       // box to type the text being edited
     class QPlainTextEdit* m_textEdit = nullptr;
     QSlider* m_textSizeSlider = nullptr;
+    class QFontComboBox* m_textFontBox = nullptr;
     QWidget* m_zoomPanel = nullptr;
     QLabel* m_zoomLabel = nullptr;
     QLabel* m_toast = nullptr;        // short notice over the canvas

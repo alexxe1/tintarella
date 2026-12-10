@@ -22,7 +22,7 @@ La presión cambia el grosor del trazo. El suavizado viene activado. Filtra el t
 
 ### Formas, cubeta y colores
 
-Las formas son línea, rectángulo, elipse, flecha y ejes con escala (eligiendo el rango, el paso y si llevan cuadrícula), con borde o rellenas; Shift da cuadrados, círculos y ángulos de 15°. Una forma nueva conserva sus manijas hasta que la confirmás, así podés agrandarla o moverla antes. La cubeta rellena zonas cerradas, con tolerancia ajustable. Si la zona tiene un hueco te avisa en vez de pintar toda la hoja, y el relleno queda debajo de las líneas para que sus bordes sigan suaves.
+Las formas son línea, rectángulo, elipse, flecha y ejes con escala (eligiendo el rango y el paso de cada eje, y si llevan cuadrícula), con borde o rellenas; Shift da cuadrados, círculos y ángulos de 15°. Una forma nueva conserva sus manijas hasta que la confirmás, así podés agrandarla o moverla antes. La cubeta rellena zonas cerradas, con tolerancia ajustable. Si la zona tiene un hueco te avisa en vez de pintar toda la hoja, y el relleno queda debajo de las líneas para que sus bordes sigan suaves.
 
 El selector de color tiene un aro de tono con un cuadrado de saturación/valor, entrada en HSV, RGB o hexadecimal y seis colores rápidos. Hay un color principal y uno secundario (X los alterna), y el cuentagotas escribe en el que esté activo.
 
@@ -38,7 +38,7 @@ Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubi
 
 ### Texto
 
-La herramienta Texto (T) pone cada texto en su propia capa de texto. Tocando un texto de nuevo se cambia lo escrito, el tamaño o el color, y arrastrándolo se mueve. Las capas de texto se guardan como texto en el archivo `.tnt`; si pintás encima de una, Tintarella primero pregunta si convertirla en píxeles.
+La herramienta Texto (T) pone cada texto en su propia capa de texto. Tocando un texto de nuevo se cambia lo escrito, la fuente, el tamaño o el color, y arrastrándolo se mueve. Las capas de texto se guardan como texto en el archivo `.tnt`; si pintás encima de una, Tintarella primero pregunta si convertirla en píxeles.
 
 ### Y además
 

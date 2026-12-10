@@ -23,7 +23,7 @@ enum class ShapeKind { Line, Rectangle, Ellipse, Arrow, Axes };
 struct AxesOptions {
     int xMin = -5, xMax = 5;
     int yMin = -5, yMax = 5;
-    int step = 1;
+    int stepX = 1, stepY = 1;   // distance between marks on each axis
     bool grid = false;
 };
 
@@ -57,6 +57,8 @@ public:
     int textSize() const { return m_textSize; }
     void setTextSize(int px);
     void setEditedText(const QString& text);
+    QString textFamily() const;                    // font of the text being edited (or of new texts)
+    void setTextFamily(const QString& family);     // empty = the application's font
     void commitText();   // one undo step; an empty text removes its layer
     void cancelText();
 
@@ -227,6 +229,7 @@ private:
     TextBox m_textBox;                    // what is being edited
     QString m_textBefore;                 // its text when editing began
     int m_textSize = 32;
+    QString m_textFamily;                 // font for new texts
     QPointF m_textGrabPress, m_textGrabPos;
     bool m_shapePending = false;           // drawn but not confirmed yet: it still has handles
     int m_shapeHandle = -1;                // handle being dragged (kShapeBody = the whole shape)

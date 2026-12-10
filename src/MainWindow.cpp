@@ -15,6 +15,7 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QPlainTextEdit>
+#include <QFontComboBox>
 #include <QShortcut>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -291,11 +292,14 @@ MainWindow::MainWindow(bool systemDark) {
         axes.xMax = s.value(QStringLiteral("shapes/axesXMax"), axes.xMax).toInt();
         axes.yMin = s.value(QStringLiteral("shapes/axesYMin"), axes.yMin).toInt();
         axes.yMax = s.value(QStringLiteral("shapes/axesYMax"), axes.yMax).toInt();
-        axes.step = s.value(QStringLiteral("shapes/axesStep"), axes.step).toInt();
+        const int oldStep = s.value(QStringLiteral("shapes/axesStep"), 1).toInt();   // before X and Y had their own
+        axes.stepX = s.value(QStringLiteral("shapes/axesStepX"), oldStep).toInt();
+        axes.stepY = s.value(QStringLiteral("shapes/axesStepY"), oldStep).toInt();
         axes.grid = s.value(QStringLiteral("shapes/axesGrid"), axes.grid).toBool();
         m_canvas->setAxesOptions(axes);
         m_canvas->setShapeFilled(s.value(QStringLiteral("shapes/filled"), false).toBool());
         m_canvas->setTextSize(s.value(QStringLiteral("text/size"), 32).toInt());
+        m_canvas->setTextFamily(s.value(QStringLiteral("text/family")).toString());
         m_canvas->setFillTolerance(s.value(QStringLiteral("fill/tolerance"), defaults::fillTolerance).toDouble());
         m_canvas->setBackground(static_cast<Background>(std::clamp(s.value(QStringLiteral("view/background"), 1).toInt(), 0, 3)));
     }
@@ -758,10 +762,24 @@ void MainWindow::buildOverlays() {
     auto* sizeValue = new QLabel(m_textPanel);
     sizeValue->setMinimumWidth(64);
     sizeValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    // Font: a list with each name written in its own font. Tall rows, to pick them with the pen.
+    auto* fontBox = new QFontComboBox(m_textPanel);
+    fontBox->setFocusPolicy(Qt::NoFocus);
+    fontBox->setMinimumHeight(48);
+    fontBox->setStyleSheet(QStringLiteral("QFontComboBox { font-size: 16px; padding: 0 10px; }"
+                                          "QAbstractItemView::item { min-height: 44px; }"));
+    m_textFontBox = fontBox;
     textLayout->addWidget(m_textEdit, 0, 0, 1, 3);
-    textLayout->addWidget(new QLabel(T("Size"), m_textPanel), 1, 0);
-    textLayout->addWidget(m_textSizeSlider, 1, 1);
-    textLayout->addWidget(sizeValue, 1, 2);
+    textLayout->addWidget(new QLabel(T("Font"), m_textPanel), 1, 0);
+    textLayout->addWidget(fontBox, 1, 1, 1, 2);
+    textLayout->addWidget(new QLabel(T("Size"), m_textPanel), 2, 0);
+    textLayout->addWidget(m_textSizeSlider, 2, 1);
+    textLayout->addWidget(sizeValue, 2, 2);
+    connect(fontBox, &QFontComboBox::currentFontChanged, this, [this](const QFont& font) {
+        m_canvas->setTextFamily(font.family());
+        QSettings().setValue(QStringLiteral("text/family"), font.family());
+        m_textEdit->setFocus();   // keep typing after choosing
+    });
     m_textPanel->hide();
     connect(m_textEdit, &QPlainTextEdit::textChanged, this, [this] {
         m_canvas->setEditedText(m_textEdit->toPlainText());
@@ -782,6 +800,10 @@ void MainWindow::buildOverlays() {
             m_textEdit->setPlainText(text);
         }
         m_textSizeSlider->setValue(size);
+        {
+            const QSignalBlocker block(m_textFontBox);
+            m_textFontBox->setCurrentFont(QFont(m_canvas->textFamily()));
+        }
         m_textPanel->show();
         m_textPanel->raise();
         layoutOverlays();
@@ -1022,11 +1044,12 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
                               remember(key, v);
                           });
             };
-            axisSlider(T("X from"), -50, 0, &AxesOptions::xMin, "shapes/axesXMin");
-            axisSlider(T("X to"), 1, 50, &AxesOptions::xMax, "shapes/axesXMax");
-            axisSlider(T("Y from"), -50, 0, &AxesOptions::yMin, "shapes/axesYMin");
-            axisSlider(T("Y to"), 1, 50, &AxesOptions::yMax, "shapes/axesYMax");
-            axisSlider(T("Step"), 1, 10, &AxesOptions::step, "shapes/axesStep");
+            axisSlider(T("X from"), -100, 0, &AxesOptions::xMin, "shapes/axesXMin");
+            axisSlider(T("X to"), 1, 100, &AxesOptions::xMax, "shapes/axesXMax");
+            axisSlider(T("X step"), 1, 50, &AxesOptions::stepX, "shapes/axesStepX");
+            axisSlider(T("Y from"), -100, 0, &AxesOptions::yMin, "shapes/axesYMin");
+            axisSlider(T("Y to"), 1, 100, &AxesOptions::yMax, "shapes/axesYMax");
+            axisSlider(T("Y step"), 1, 50, &AxesOptions::stepY, "shapes/axesStepY");
             resets.push_back([filled] { filled->setChecked(false); });
         } else {
             resets.push_back([select, filled] { select(0); filled->setChecked(false); });

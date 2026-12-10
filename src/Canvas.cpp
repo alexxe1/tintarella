@@ -189,6 +189,20 @@ void Canvas::setTextSize(int px) {
     }
 }
 
+QString Canvas::textFamily() const {
+    const QString family = m_textEditing ? m_textBox.family : m_textFamily;
+    return family.isEmpty() ? QFont().family() : family;
+}
+
+void Canvas::setTextFamily(const QString& family) {
+    m_textFamily = family;
+    if (m_textEditing && m_textBox.family != family) {
+        m_textBox.family = family;
+        m_doc->updateText(m_textBox);
+        update();
+    }
+}
+
 void Canvas::setEditedText(const QString& text) {
     if (!m_textEditing || m_textBox.text == text)
         return;
@@ -234,6 +248,7 @@ void Canvas::textPress(QPointF widgetPos) {
     box.pos = toCanvas(widgetPos) - QPointF(0, m_textSize * 0.5);   // the first line sits on the tap
     box.size = m_textSize;
     box.color = m_color;
+    box.family = m_textFamily;
     layer->text = box;
     m_doc->beginTextEdit(layer);
     startTextEdit(layer, true);
@@ -857,16 +872,16 @@ void Canvas::paintAxes(QPainter& p, const QRectF& r) const {
     const AxesOptions& o = m_axes;
     const double xmin = o.xMin, xmax = std::max(o.xMax, o.xMin + 1);
     const double ymin = o.yMin, ymax = std::max(o.yMax, o.yMin + 1);
-    const int step = std::max(1, o.step);
+    const int stepXv = std::max(1, o.stepX), stepYv = std::max(1, o.stepY);   // in axis units
     auto X = [&](double v) { return r.left() + (v - xmin) / (xmax - xmin) * r.width(); };
     auto Y = [&](double v) { return r.bottom() - (v - ymin) / (ymax - ymin) * r.height(); };
     const double axisX = X(std::clamp(0.0, xmin, xmax));   // where the vertical axis goes
     const double axisY = Y(std::clamp(0.0, ymin, ymax));   // where the horizontal one goes
-    const double stepX = step * r.width() / (xmax - xmin);   // screen distance between marks
-    const double stepY = step * r.height() / (ymax - ymin);
+    const double stepX = stepXv * r.width() / (xmax - xmin);   // screen distance between marks
+    const double stepY = stepYv * r.height() / (ymax - ymin);
 
     // The multiples of the step inside [from, to].
-    auto marks = [step](double from, double to) {
+    auto marks = [](double from, double to, int step) {
         std::vector<int> values;
         for (int v = int(std::ceil(from / step)) * step; v <= to; v += step)
             values.push_back(v);
@@ -878,9 +893,9 @@ void Canvas::paintAxes(QPainter& p, const QRectF& r) const {
         QColor faint = m_color;
         faint.setAlphaF(0.3);
         p.setPen(QPen(faint, std::max(1.0, m_shapeSize * 0.35)));
-        for (int v : marks(xmin, xmax))
+        for (int v : marks(xmin, xmax, stepXv))
             p.drawLine(QPointF(X(v), r.top()), QPointF(X(v), r.bottom()));
-        for (int v : marks(ymin, ymax))
+        for (int v : marks(ymin, ymax, stepYv))
             p.drawLine(QPointF(r.left(), Y(v)), QPointF(r.right(), Y(v)));
     }
 
@@ -910,20 +925,24 @@ void Canvas::paintAxes(QPainter& p, const QRectF& r) const {
     const bool crossInside = xmin < 0 && xmax > 0 && ymin < 0 && ymax > 0;
 
     p.setBrush(Qt::NoBrush);
-    for (int v : marks(xmin, xmax)) {
+    for (int v : marks(xmin, xmax, stepXv)) {
         if (v == 0 && axisX > r.left() && axisX < r.right())
             continue;   // 0 is where the other axis is
         const double x = X(v);
         p.drawLine(QPointF(x, axisY - tick), QPointF(x, axisY + tick));
-        if ((v / step) % everyX == 0)
-            p.drawText(QRectF(x - 60, axisY + gap, 120, fm.height()), Qt::AlignHCenter | Qt::AlignTop, QString::number(v));
+        if ((v / stepXv) % everyX == 0) {
+            if (std::abs(x - axisX) < 1.0)   // on the vertical axis: written just to its left
+                p.drawText(QRectF(x - 124, axisY + gap, 120, fm.height()), Qt::AlignRight | Qt::AlignTop, QString::number(v));
+            else
+                p.drawText(QRectF(x - 60, axisY + gap, 120, fm.height()), Qt::AlignHCenter | Qt::AlignTop, QString::number(v));
+        }
     }
-    for (int v : marks(ymin, ymax)) {
+    for (int v : marks(ymin, ymax, stepYv)) {
         if (v == 0 && axisY > r.top() && axisY < r.bottom())
             continue;
         const double y = Y(v);
         p.drawLine(QPointF(axisX - tick, y), QPointF(axisX + tick, y));
-        if ((v / step) % everyY == 0 && !(v == 0 && xmin == 0))   // the x axis already wrote that 0
+        if ((v / stepYv) % everyY == 0 && !(v == 0 && xmin == 0))   // the x axis already wrote that 0
             p.drawText(QRectF(axisX - gap - 120, y - fm.height() / 2, 120, fm.height()),
                        Qt::AlignRight | Qt::AlignVCenter, QString::number(v));
     }
