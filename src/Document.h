@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QImage>
 #include <QPainterPath>
+#include <QPointF>
 #include <QRect>
 #include <QString>
 
@@ -42,11 +43,23 @@ inline QRect tileRect(TileKey k) {
     return {k.x * kTileSize, k.y * kTileSize, kTileSize, kTileSize};
 }
 
+// Text of a text layer. The layer's tiles are a drawing of it, so everything else (showing,
+// exporting, merging) works the same as with any layer.
+struct TextBox {
+    QString text;
+    QPointF pos;           // top-left corner, in canvas coordinates
+    double size = 32.0;    // letter height in canvas pixels
+    QColor color = Qt::black;
+    QString family;        // font; empty = the application's
+    bool operator==(const TextBox&) const = default;
+};
+
 struct Layer {
     QString name;
     bool visible = true;
     double opacity = 1.0;
     bool locked = false;   // a locked layer cannot be painted, erased or transformed
+    std::optional<TextBox> text;   // set = text layer (editable with the Text tool)
     TileMap tiles;
 
     const QImage* tile(TileKey k) const;
@@ -72,6 +85,19 @@ public:
     int duplicateLayer(int index);             // copies the layer just above itself
     bool moveLayer(int from, int to);          // changes the order (0 = bottom)
     static QRect layerBounds(const Layer& layer);   // area with non-transparent pixels of a layer
+
+    // ---- text layers
+    static QRectF textBounds(const TextBox& box);   // area the text takes (canvas coordinates)
+    static void renderText(Layer& layer);           // redraws the layer's tiles from its text
+    // Editing: begin saves the layer as it is; update can be called many times (live preview);
+    // end records it all as ONE undo step (together with creating the layer, if it is new);
+    // abort puts everything back.
+    void beginTextEdit(const std::shared_ptr<Layer>& layer);
+    void updateText(const TextBox& box);
+    void endTextEdit(bool layerIsNew);
+    void abortTextEdit();
+    void rasterizeText(const std::shared_ptr<Layer>& layer);   // plain pixels from now on (can be undone)
+    void removeLayerWithoutUndo(const std::shared_ptr<Layer>& layer);
 
     QColor sampleColor(QPoint canvasPos, const QColor& paper) const;
     // Saved in a format of its own (.tnt): layers with their tiles as PNG.
@@ -114,6 +140,8 @@ private:
         bool isMove = false;   // order change: `moveFrom` and `moveTo` are swapped when applied
         int moveFrom = 0, moveTo = 0;
         int group = 0;   // steps with the same non-zero group are undone and redone together
+        bool hasText = false;   // the layer's text is swapped too (text layers)
+        std::optional<TextBox> text;
         bool isSelection = false;
         bool hasSel = false;
         QPainterPath sel;

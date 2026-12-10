@@ -125,6 +125,10 @@ private:
     QFrame* m_layersButtonPanel = nullptr;
     QFrame* m_layersPanel = nullptr;
     QFrame* m_floatPanel = nullptr;   // check / cross while an image is floating
+    std::vector<QWidget*> m_flipButtons;   // only for floating images
+    QFrame* m_textPanel = nullptr;       // box to type the text being edited
+    class QPlainTextEdit* m_textEdit = nullptr;
+    QSlider* m_textSizeSlider = nullptr;
     QWidget* m_zoomPanel = nullptr;
     QLabel* m_zoomLabel = nullptr;
     QLabel* m_toast = nullptr;        // short notice over the canvas

@@ -22,7 +22,7 @@ La presión cambia el grosor del trazo. El suavizado viene activado. Filtra el t
 
 ### Formas, cubeta y colores
 
-Las formas son línea, rectángulo, elipse y flecha, con borde o rellenas; Shift da cuadrados, círculos y ángulos de 15°. Una forma nueva conserva sus manijas hasta que la confirmás, así podés agrandarla o moverla antes. La cubeta rellena zonas cerradas, con tolerancia ajustable. Si la zona tiene un hueco te avisa en vez de pintar toda la hoja, y el relleno queda debajo de las líneas para que sus bordes sigan suaves.
+Las formas son línea, rectángulo, elipse, flecha y ejes con escala (eligiendo el rango, el paso y si llevan cuadrícula), con borde o rellenas; Shift da cuadrados, círculos y ángulos de 15°. Una forma nueva conserva sus manijas hasta que la confirmás, así podés agrandarla o moverla antes. La cubeta rellena zonas cerradas, con tolerancia ajustable. Si la zona tiene un hueco te avisa en vez de pintar toda la hoja, y el relleno queda debajo de las líneas para que sus bordes sigan suaves.
 
 El selector de color tiene un aro de tono con un cuadrado de saturación/valor, entrada en HSV, RGB o hexadecimal y seis colores rápidos. Hay un color principal y uno secundario (X los alterna), y el cuentagotas escribe en el que esté activo.
 
@@ -35,6 +35,10 @@ Se selecciona con un rectángulo, con el lazo o con la varita mágica (un toque 
 Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubicar y achicar antes de confirmarlo. Yo lo uso para copiar el ejercicio de un PDF y resolverlo al lado. La imagen pegada queda en su propia capa; las capas muestran una miniatura y se pueden agregar, borrar, renombrar, ocultar, duplicar, reordenar, bloquear, atenuar con un control de opacidad y unir (con la de abajo, o todas las elegidas).
 
 <img src="docs/screenshots/transform.gif" width="700" alt="Selección con lazo, transformación, pegar una imagen y capas">
+
+### Texto
+
+La herramienta Texto (T) pone cada texto en su propia capa de texto. Tocando un texto de nuevo se cambia lo escrito, el tamaño o el color, y arrastrándolo se mueve. Las capas de texto se guardan como texto en el archivo `.tnt`; si pintás encima de una, Tintarella primero pregunta si convertirla en píxeles.
 
 ### Y además
 
@@ -55,6 +59,7 @@ Ctrl+V pega una imagen del portapapeles como un objeto flotante que se puede ubi
 | Shift | Línea recta / forma proporcional |
 | B, E | Pincel, goma |
 | G, U | Cubeta, formas |
+| T | Texto |
 | I | Cuentagotas (vuelve a la herramienta anterior) |
 | M, L, W | Selección rectangular, lazo, varita mágica |
 | X | Alternar color principal y secundario |

@@ -3,6 +3,7 @@
 #include "I18n.h"
 
 #include <QApplication>
+#include <QMessageBox>
 #include <QBitmap>
 #include <QRegion>
 #include <QKeyEvent>
@@ -154,14 +155,148 @@ Canvas::Canvas(Document* doc, QWidget* parent)
 // ---------------------------------------------------------------- tools
 
 void Canvas::setTool(Tool tool) {
-    if (tool != Tool::Shapes)
-        commitFloating();   // a pending shape is confirmed when the tool changes
+    if (tool != Tool::Shapes && tool != Tool::Text)
+        commitFloating();   // a pending shape (or floating image) is confirmed when the tool changes
+    if (tool != Tool::Text)
+        commitText();
+    if (tool != Tool::Shapes && m_shapePending)
+        commitShape();
     if (tool == Tool::Eyedropper && m_tool != Tool::Eyedropper)
         m_prevTool = m_tool;
     m_tool = tool;
     updateCursor();
     update();
     emit toolChanged(tool);
+}
+
+void Canvas::setColor(const QColor& color) {
+    m_color = color;
+    if (m_textEditing && m_textBox.color != color) {
+        m_textBox.color = color;
+        m_doc->updateText(m_textBox);
+        update();
+    }
+}
+
+// ---------------------------------------------------------------- text
+
+void Canvas::setTextSize(int px) {
+    m_textSize = std::clamp(px, 6, 400);
+    if (m_textEditing) {
+        m_textBox.size = m_textSize;
+        m_doc->updateText(m_textBox);
+        update();
+    }
+}
+
+void Canvas::setEditedText(const QString& text) {
+    if (!m_textEditing || m_textBox.text == text)
+        return;
+    m_textBox.text = text;
+    m_doc->updateText(m_textBox);
+    update();
+}
+
+QRect Canvas::editedTextRect() const {
+    const QRectF r = Document::textBounds(m_textBox);
+    return QRectF(toWidget(r.topLeft()), toWidget(r.bottomRight())).toAlignedRect();
+}
+
+std::shared_ptr<Layer> Canvas::textLayerAt(QPointF widgetPos) const {
+    const QPointF c = toCanvas(widgetPos);
+    const double pad = 8.0 / m_zoom;
+    for (auto it = m_doc->layers.rbegin(); it != m_doc->layers.rend(); ++it) {
+        const auto& layer = *it;
+        if (layer->visible && !layer->locked && layer->text
+            && Document::textBounds(*layer->text).adjusted(-pad, -pad, pad, pad).contains(c))
+            return layer;
+    }
+    return nullptr;
+}
+
+// A tap on a text edits it, dragging moves it; a tap elsewhere starts a new text there.
+void Canvas::textPress(QPointF widgetPos) {
+    const auto hit = textLayerAt(widgetPos);
+    if (m_textEditing && hit != m_textLayer)
+        commitText();   // tapping away confirms the text being edited
+    if (hit) {
+        m_drag = Drag::TextMove;
+        m_textLayer = hit;
+        m_textMoved = false;
+        m_textGrabPress = toCanvas(widgetPos);
+        m_textGrabPos = hit->text->pos;
+        return;
+    }
+    // New text layer, above the current one.
+    const int index = m_doc->addLayer(T("Text"), false);
+    const auto layer = m_doc->layers[index];
+    TextBox box;
+    box.pos = toCanvas(widgetPos) - QPointF(0, m_textSize * 0.5);   // the first line sits on the tap
+    box.size = m_textSize;
+    box.color = m_color;
+    layer->text = box;
+    m_doc->beginTextEdit(layer);
+    startTextEdit(layer, true);
+}
+
+void Canvas::startTextEdit(const std::shared_ptr<Layer>& layer, bool isNew) {
+    m_textLayer = layer;
+    m_textNew = isNew;
+    m_textEditing = true;
+    m_textBox = *layer->text;
+    m_textBefore = m_textBox.text;
+    if (!isNew)
+        m_doc->beginTextEdit(layer);   // a new one already began when it was created
+    m_doc->current = int(std::find(m_doc->layers.begin(), m_doc->layers.end(), layer) - m_doc->layers.begin());
+    emit layersChanged();
+    emit textEditStarted(m_textBox.text, qRound(m_textBox.size));
+    emit floatingChanged(true);   // shows the confirm / cancel buttons
+    update();
+}
+
+void Canvas::commitText() {
+    if (!m_textEditing)
+        return;
+    m_textEditing = false;
+    const auto layer = std::exchange(m_textLayer, nullptr);
+    if (m_textBox.text.trimmed().isEmpty()) {
+        // Nothing written: the layer goes away (a new one leaves no trace in the history).
+        m_doc->abortTextEdit();
+        if (m_textNew) {
+            m_doc->removeLayerWithoutUndo(layer);
+        } else {
+            const auto it = std::find(m_doc->layers.begin(), m_doc->layers.end(), layer);
+            if (it != m_doc->layers.end())
+                m_doc->removeLayer(int(it - m_doc->layers.begin()));
+        }
+    } else {
+        // The layer is named after its first line (unless the user renamed it).
+        auto nameFor = [](const QString& text) {
+            QString name = text.section(QLatin1Char('\n'), 0, 0).trimmed();
+            return name.size() > 24 ? name.left(23) + QStringLiteral("…") : name;
+        };
+        if (m_textNew || layer->name == nameFor(m_textBefore))
+            layer->name = nameFor(m_textBox.text);
+        m_doc->endTextEdit(m_textNew);
+    }
+    emit textEditEnded();
+    emit floatingChanged(false);
+    emit layersChanged();
+    update();
+}
+
+void Canvas::cancelText() {
+    if (!m_textEditing)
+        return;
+    m_textEditing = false;
+    const auto layer = std::exchange(m_textLayer, nullptr);
+    m_doc->abortTextEdit();
+    if (m_textNew)
+        m_doc->removeLayerWithoutUndo(layer);
+    emit textEditEnded();
+    emit floatingChanged(false);
+    emit layersChanged();
+    update();
 }
 
 void Canvas::setBrushSize(int px) { m_brushSize = std::clamp(px, 1, 500); update(); }
@@ -411,6 +546,16 @@ void Canvas::paintEvent(QPaintEvent* event) {
         p.scale(m_zoom, m_zoom);
         p.translate(-m_origin.x(), -m_origin.y());
         paintShape(p, m_shapeStart, m_shapeEndPos);
+        p.restore();
+    }
+    // Text being edited: a dashed frame around it
+    if (m_textEditing) {
+        const QRectF r = QRectF(toWidget(Document::textBounds(m_textBox).topLeft()),
+                                toWidget(Document::textBounds(m_textBox).bottomRight())).adjusted(-6, -6, 6, 6);
+        p.save();
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(m_accent, 2, Qt::DashLine));
+        p.drawRoundedRect(r, 4, 4);
         p.restore();
     }
     // A pending shape can still be adjusted: a big handle on each corner / end.
@@ -666,7 +811,7 @@ QPointF Canvas::shapeEnd(QPointF c, bool constrain) const {
 void Canvas::paintShape(QPainter& p, QPointF a, QPointF b) const {
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QPen(m_color, m_shapeSize, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    const bool fill = m_shapeFilled && (m_shapeKind != ShapeKind::Line);
+    const bool fill = m_shapeFilled && m_shapeKind != ShapeKind::Line && m_shapeKind != ShapeKind::Axes;
     p.setBrush(fill ? QBrush(m_color) : QBrush(Qt::NoBrush));
     switch (m_shapeKind) {
     case ShapeKind::Line:
@@ -677,6 +822,9 @@ void Canvas::paintShape(QPainter& p, QPointF a, QPointF b) const {
         break;
     case ShapeKind::Ellipse:
         p.drawEllipse(QRectF(a, b).normalized());
+        break;
+    case ShapeKind::Axes:
+        paintAxes(p, QRectF(a, b).normalized());
         break;
     case ShapeKind::Arrow: {
         p.drawLine(a, b);
@@ -701,11 +849,116 @@ void Canvas::paintShape(QPainter& p, QPointF a, QPointF b) const {
     }
 }
 
-bool Canvas::layerLocked() {
-    if (!m_doc->currentLayer().locked)
+// Axes with marks and numbers inside the rectangle r (canvas coordinates). The arrows and
+// the numbers stick out of the rectangle a little.
+void Canvas::paintAxes(QPainter& p, const QRectF& r) const {
+    if (r.width() < 2 || r.height() < 2)
+        return;
+    const AxesOptions& o = m_axes;
+    const double xmin = o.xMin, xmax = std::max(o.xMax, o.xMin + 1);
+    const double ymin = o.yMin, ymax = std::max(o.yMax, o.yMin + 1);
+    const int step = std::max(1, o.step);
+    auto X = [&](double v) { return r.left() + (v - xmin) / (xmax - xmin) * r.width(); };
+    auto Y = [&](double v) { return r.bottom() - (v - ymin) / (ymax - ymin) * r.height(); };
+    const double axisX = X(std::clamp(0.0, xmin, xmax));   // where the vertical axis goes
+    const double axisY = Y(std::clamp(0.0, ymin, ymax));   // where the horizontal one goes
+    const double stepX = step * r.width() / (xmax - xmin);   // screen distance between marks
+    const double stepY = step * r.height() / (ymax - ymin);
+
+    // The multiples of the step inside [from, to].
+    auto marks = [step](double from, double to) {
+        std::vector<int> values;
+        for (int v = int(std::ceil(from / step)) * step; v <= to; v += step)
+            values.push_back(v);
+        return values;
+    };
+
+    // Optional grid: thin and faded, one line per mark.
+    if (o.grid) {
+        QColor faint = m_color;
+        faint.setAlphaF(0.3);
+        p.setPen(QPen(faint, std::max(1.0, m_shapeSize * 0.35)));
+        for (int v : marks(xmin, xmax))
+            p.drawLine(QPointF(X(v), r.top()), QPointF(X(v), r.bottom()));
+        for (int v : marks(ymin, ymax))
+            p.drawLine(QPointF(r.left(), Y(v)), QPointF(r.right(), Y(v)));
+    }
+
+    // The two axes, each with an arrow at its positive end, a bit beyond the rectangle.
+    const double head = std::max(10.0, 3.0 * m_shapeSize);
+    p.setPen(QPen(m_color, m_shapeSize, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(m_color);
+    const QPointF xEnd(r.right() + head * 1.5, axisY), yEnd(axisX, r.top() - head * 1.5);
+    p.drawLine(QPointF(r.left(), axisY), xEnd);
+    p.drawLine(QPointF(axisX, r.bottom()), yEnd);
+    const double w = head * 0.45;
+    p.drawPolygon(QPolygonF({xEnd + QPointF(head * 0.3, 0), xEnd + QPointF(-head * 0.7, -w), xEnd + QPointF(-head * 0.7, w)}));
+    p.drawPolygon(QPolygonF({yEnd + QPointF(0, -head * 0.3), yEnd + QPointF(-w, head * 0.7), yEnd + QPointF(w, head * 0.7)}));
+
+    // Numbers: their size follows the distance between marks (so they do not overlap).
+    QFont font = p.font();
+    font.setPixelSize(int(std::clamp(std::min(stepX, stepY) * 0.45, 9.0, 40.0)));
+    p.setFont(font);
+    const QFontMetricsF fm(font);
+    const double tick = std::max(5.0, 1.5 * m_shapeSize + 3.0);
+    const double gap = tick + 3.0;
+    // If even so they do not fit, only every n-th number is written.
+    const double widest = std::max(fm.horizontalAdvance(QString::number(int(xmin))),
+                                   fm.horizontalAdvance(QString::number(int(xmax))));
+    const int everyX = std::max(1, int(std::ceil((widest + 6.0) / std::max(1.0, stepX))));
+    const int everyY = std::max(1, int(std::ceil((fm.height() + 2.0) / std::max(1.0, stepY))));
+    const bool crossInside = xmin < 0 && xmax > 0 && ymin < 0 && ymax > 0;
+
+    p.setBrush(Qt::NoBrush);
+    for (int v : marks(xmin, xmax)) {
+        if (v == 0 && axisX > r.left() && axisX < r.right())
+            continue;   // 0 is where the other axis is
+        const double x = X(v);
+        p.drawLine(QPointF(x, axisY - tick), QPointF(x, axisY + tick));
+        if ((v / step) % everyX == 0)
+            p.drawText(QRectF(x - 60, axisY + gap, 120, fm.height()), Qt::AlignHCenter | Qt::AlignTop, QString::number(v));
+    }
+    for (int v : marks(ymin, ymax)) {
+        if (v == 0 && axisY > r.top() && axisY < r.bottom())
+            continue;
+        const double y = Y(v);
+        p.drawLine(QPointF(axisX - tick, y), QPointF(axisX + tick, y));
+        if ((v / step) % everyY == 0 && !(v == 0 && xmin == 0))   // the x axis already wrote that 0
+            p.drawText(QRectF(axisX - gap - 120, y - fm.height() / 2, 120, fm.height()),
+                       Qt::AlignRight | Qt::AlignVCenter, QString::number(v));
+    }
+    if (crossInside)   // a single 0 at the origin, below and to the left
+        p.drawText(QRectF(axisX - gap - 120, axisY + 2, 120, fm.height()), Qt::AlignRight | Qt::AlignTop,
+                   QStringLiteral("0"));
+
+    // Axis names next to the arrows.
+    font.setItalic(true);
+    p.setFont(font);
+    p.drawText(QRectF(xEnd.x() + head * 0.4, axisY - fm.height() - 2, 60, fm.height()), Qt::AlignLeft | Qt::AlignBottom,
+               QStringLiteral("x"));
+    p.drawText(QRectF(axisX + head * 0.6, yEnd.y() - fm.height() / 2, 60, fm.height()), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("y"));
+}
+
+bool Canvas::layerLocked(bool fromPointer) {
+    const auto layer = m_doc->layers[m_doc->current];
+    if (layer->locked) {
+        emit message(T("This layer is locked."));
+        return true;
+    }
+    if (!layer->text)
         return false;
-    emit message(T("This layer is locked."));
-    return true;
+    const auto answer = QMessageBox::question(this, T("Text layer"),
+        T("This is a text layer. Turn it into pixels so you can paint on it? The text will no longer be editable."));
+    if (answer != QMessageBox::Yes)
+        return true;
+    m_doc->rasterizeText(layer);
+    emit layersChanged();
+    if (fromPointer) {
+        emit message(T("Turned into pixels: you can paint on it now."));
+        return true;   // the dialog took this touch
+    }
+    return false;
 }
 
 void Canvas::commitShape() {
@@ -717,7 +970,10 @@ void Canvas::commitShape() {
         update();
         return;   // a tap without dragging draws nothing
     }
-    const double margin = m_shapeSize + std::max(14.0, 4.0 * m_shapeSize) + 2.0;
+    // Room for what sticks out of the shape: arrow heads, and the numbers and names of the axes.
+    double margin = m_shapeSize + std::max(14.0, 4.0 * m_shapeSize) + 2.0;
+    if (m_shapeKind == ShapeKind::Axes)
+        margin += 200.0;
     const QRect area = QRectF(m_shapeStart, m_shapeEndPos).normalized()
                            .adjusted(-margin, -margin, margin, margin).toAlignedRect();
     QImage img(area.size(), QImage::Format_ARGB32_Premultiplied);
@@ -1000,8 +1256,10 @@ void Canvas::pointerDown(QPointF pos, double pressure, Qt::MouseButton button,
         m_doc->selection = m_selBase;
     } else if (button == Qt::LeftButton && m_tool == Tool::Wand) {
         wandSelect(pos, mods);
+    } else if (button == Qt::LeftButton && m_tool == Tool::Text) {
+        textPress(pos);
     } else if (button == Qt::LeftButton && (m_tool == Tool::Brush || m_tool == Tool::Eraser || m_tool == Tool::Fill
-                                            || m_tool == Tool::Shapes) && layerLocked()) {
+                                            || m_tool == Tool::Shapes) && layerLocked(true)) {
         // locked layer: nothing is drawn
     } else if (button == Qt::LeftButton && m_tool == Tool::Fill) {
         floodFill(pos);
@@ -1049,6 +1307,21 @@ void Canvas::pointerMove(QPointF pos, double pressure) {
         m_shapeEndPos = shapeEnd(toCanvas(pos), QApplication::keyboardModifiers() & Qt::ShiftModifier);
         update();
         break;
+    case Drag::TextMove: {
+        const QPointF delta = toCanvas(pos) - m_textGrabPress;
+        if (!m_textMoved && std::hypot(delta.x(), delta.y()) * m_zoom < 4.0)
+            break;   // still a tap
+        if (!m_textMoved && !m_textEditing)
+            m_doc->beginTextEdit(m_textLayer);   // moving a text that is not being edited: its own undo step
+        m_textMoved = true;
+        TextBox box = *m_textLayer->text;
+        box.pos = m_textGrabPos + delta;
+        if (m_textEditing)
+            m_textBox = box;
+        m_doc->updateText(box);
+        update();
+        break;
+    }
     case Drag::ShapeEdit:
         if (m_shapeHandle == kShapeBody) {
             const QPointF d = toCanvas(pos) - m_shapeGrabPress;
@@ -1147,6 +1420,14 @@ void Canvas::pointerUp() {
         stampSegment(m_lineStart, m_linePressure, m_lineEnd, m_linePressure);
         m_doc->endStroke();
     }
+    if (m_drag == Drag::TextMove) {
+        if (!m_textMoved && !m_textEditing)
+            startTextEdit(m_textLayer, false);   // a tap: edit it
+        else if (m_textMoved && !m_textEditing) {
+            m_doc->endTextEdit(false);
+            m_textLayer.reset();
+        }
+    }
     if (m_drag == Drag::Shape) {
         if (QLineF(m_shapeStart, m_shapeEndPos).length() * m_zoom >= 2.0) {
             m_shapePending = true;   // stays editable until confirmed
@@ -1173,6 +1454,8 @@ void Canvas::updateCursor() {
         setCursor(Qt::SizeHorCursor);
     else if (m_spaceHeld || m_tool == Tool::Hand)
         setCursor(Qt::OpenHandCursor);
+    else if (m_tool == Tool::Text)
+        setCursor(Qt::IBeamCursor);
     else
         setCursor(Qt::CrossCursor);
 }
@@ -1411,12 +1694,12 @@ void Canvas::keyPressEvent(QKeyEvent* event) {
             return;
         }
     }
-    if ((m_floating || m_shapePending) && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+    if ((m_floating || m_shapePending || m_textEditing) && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
         commitFloating();
         event->accept();
         return;
     }
-    if ((m_floating || m_shapePending) && event->key() == Qt::Key_Escape) {
+    if ((m_floating || m_shapePending || m_textEditing) && event->key() == Qt::Key_Escape) {
         cancelFloating();
         event->accept();
         return;
@@ -1508,6 +1791,7 @@ void Canvas::clearFloating() {
 }
 
 void Canvas::cancelFloating() {
+    cancelText();
     cancelShape();
     if (!m_floating)
         return;
@@ -1697,6 +1981,7 @@ void Canvas::transformLayer() {
 // Turns the floating image into pixels: on a new layer if it came from the clipboard, or
 // back onto its layer if it was being transformed.
 void Canvas::commitFloating() {
+    commitText();
     if (m_shapePending)
         commitShape();
     if (!m_floating)
@@ -1762,6 +2047,10 @@ void Canvas::commitFloating() {
 }
 
 void Canvas::undo() {
+    if (m_textEditing) {   // undoing while typing drops this edit
+        cancelText();
+        return;
+    }
     if (m_shapePending) {   // undoing a shape that is not confirmed yet just drops it
         cancelShape();
         return;
@@ -1773,6 +2062,8 @@ void Canvas::undo() {
 }
 
 void Canvas::redo() {
+    if (m_textEditing)
+        return;
     if (m_drag == Drag::None && !m_floating && m_doc->redo()) {
         emit layersChanged();
         update();

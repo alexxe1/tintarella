@@ -22,7 +22,7 @@ Pressure changes the stroke width. Smoothing is on by default. It filters out ha
 
 ### Shapes, fill bucket and colors
 
-Shapes covers lines, rectangles, ellipses and arrows, outlined or filled; Shift gives squares, circles and 15° angles. A new shape keeps its handles until you confirm it, so you can resize or move it first. The bucket fills closed areas with an adjustable tolerance. If the area has a gap it tells you instead of flooding the page, and the fill goes under your lines so their edges stay smooth.
+Shapes covers lines, rectangles, ellipses, arrows and axes with a scale (choose the range, the step and an optional grid), outlined or filled; Shift gives squares, circles and 15° angles. A new shape keeps its handles until you confirm it, so you can resize or move it first. The bucket fills closed areas with an adjustable tolerance. If the area has a gap it tells you instead of flooding the page, and the fill goes under your lines so their edges stay smooth.
 
 The color picker has a hue ring with a saturation/value square, HSV, RGB and hex input, and six quick colors. You keep a primary and a secondary color (X swaps them) and the eyedropper writes into whichever is active.
 
@@ -35,6 +35,10 @@ Select with a rectangle, a lasso or the magic wand (one tap selects a whole draw
 Ctrl+V pastes an image from the clipboard as a floating object you can place and resize before committing it. I use it to copy an exercise from a PDF and solve it right beside it. Pasted images land on their own layer; layers show a thumbnail and can be added, deleted, renamed, hidden, duplicated, reordered, locked, faded with an opacity slider and merged (with the one below, or all the selected ones).
 
 <img src="docs/screenshots/transform.gif" width="700" alt="Lasso selection, transform, pasting an image and layers">
+
+### Text
+
+The Text tool (T) puts each text on its own text layer. Tap a text again to change what it says, its size or its color, or drag it to move it. Text layers are saved as text in the `.tnt` file; if you paint on one, Tintarella first asks to turn it into pixels.
 
 ### And also
 
@@ -55,6 +59,7 @@ Ctrl+V pastes an image from the clipboard as a floating object you can place and
 | Shift | Straight line / constrain shape |
 | B, E | Brush, eraser |
 | G, U | Fill bucket, shapes |
+| T | Text |
 | I | Eyedropper (goes back to the previous tool) |
 | M, L, W | Rectangle select, lasso, magic wand |
 | X | Swap primary and secondary color |

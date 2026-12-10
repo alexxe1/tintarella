@@ -1,5 +1,8 @@
 #include "Document.h"
 
+#include <QFont>
+#include <QFontMetricsF>
+
 #include "I18n.h"
 
 #include <QBuffer>
@@ -16,7 +19,7 @@ namespace {
 
 constexpr std::size_t kMaxUndo = 200;
 constexpr quint32 kMagic = 0x544E5441;   // "TNTA"
-constexpr quint32 kFormatVersion = 2;   // v2 adds "locked" to each layer
+constexpr quint32 kFormatVersion = 3;   // v2 adds "locked" to each layer, v3 text layers
 
 // Rectangle (in tile coordinates) that contains non-transparent pixels.
 QRect opaqueBounds(const QImage& img) {
@@ -148,6 +151,15 @@ bool Document::mergeLayers(std::vector<int> indices) {
         return false;
     const int group = ++m_groupCounter;
     const std::shared_ptr<Layer> target = layers[indices.front()];
+    if (target->text) {   // once other pixels land on it, it is no longer just its text
+        UndoStep plain;
+        plain.layer = target;
+        plain.group = group;
+        plain.hasText = true;
+        plain.text = target->text;
+        target->text.reset();
+        m_undo.push_back(std::move(plain));
+    }
 
     // 1) Draw the content of the other layers onto the lowest one (saving each tile first for undo).
     UndoStep tiles;
@@ -245,6 +257,118 @@ QImage Document::render(const QRect& area, const QColor& paper) const {
         }
     }
     return out;
+}
+
+// ---------------------------------------------------------------- text layers
+
+namespace {
+QFont textFont(const TextBox& box) {
+    QFont font = box.family.isEmpty() ? QFont() : QFont(box.family);
+    font.setPixelSize(std::max(1, qRound(box.size)));
+    return font;
+}
+constexpr int kTextFlags = Qt::AlignLeft | Qt::AlignTop;
+} // namespace
+
+QRectF Document::textBounds(const TextBox& box) {
+    const QFontMetricsF fm(textFont(box));
+    if (box.text.isEmpty())   // still empty: room for the first letter
+        return QRectF(box.pos, QSizeF(box.size * 0.6, fm.height()));
+    return fm.boundingRect(QRectF(box.pos, QSizeF(1e6, 1e6)), kTextFlags, box.text);
+}
+
+void Document::renderText(Layer& layer) {
+    layer.tiles.clear();
+    if (!layer.text || layer.text->text.isEmpty())
+        return;
+    const TextBox& box = *layer.text;
+    const QRect area = textBounds(box).adjusted(-2, -2, 2, 2).toAlignedRect();
+    const TileKey t0 = tileAt(area.topLeft()), t1 = tileAt(area.bottomRight());
+    for (int ty = t0.y; ty <= t1.y; ++ty) {
+        for (int tx = t0.x; tx <= t1.x; ++tx) {
+            const TileKey key{tx, ty};
+            QPainter p(&layer.tileOrCreate(key));
+            p.setRenderHint(QPainter::TextAntialiasing);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.translate(-tileRect(key).topLeft());
+            p.setFont(textFont(box));
+            p.setPen(box.color);
+            p.drawText(QRectF(box.pos, QSizeF(1e6, 1e6)), kTextFlags, box.text);
+        }
+    }
+}
+
+void Document::beginTextEdit(const std::shared_ptr<Layer>& layer) {
+    UndoStep step;
+    step.layer = layer;
+    step.hasText = true;
+    step.text = layer->text;
+    m_pending = std::move(step);
+    for (const auto& entry : layer->tiles)
+        touchTile(entry.first);   // the whole layer as it was
+}
+
+void Document::updateText(const TextBox& box) {
+    const auto layer = m_pending ? m_pending->layer.lock() : nullptr;
+    if (!layer)
+        return;
+    // Tiles the new text will cover are saved too (they may not exist yet).
+    const QRect area = textBounds(box).adjusted(-2, -2, 2, 2).toAlignedRect();
+    const TileKey t0 = tileAt(area.topLeft()), t1 = tileAt(area.bottomRight());
+    for (int ty = t0.y; ty <= t1.y; ++ty)
+        for (int tx = t0.x; tx <= t1.x; ++tx)
+            touchTile({tx, ty});
+    layer->text = box;
+    renderText(*layer);
+    markChanged();
+}
+
+void Document::endTextEdit(bool layerIsNew) {
+    if (!m_pending)
+        return;
+    const auto layer = m_pending->layer.lock();
+    if (layer && layerIsNew) {
+        // Creating the layer and writing in it are undone together.
+        const int group = ++m_groupCounter;
+        UndoStep created;
+        created.held = layer;
+        created.index = int(std::find(layers.begin(), layers.end(), layer) - layers.begin());
+        created.group = group;
+        m_undo.push_back(std::move(created));
+        m_pending->group = group;
+    }
+    m_undo.push_back(std::move(*m_pending));
+    m_pending.reset();
+    m_redo.clear();
+    markChanged();
+}
+
+void Document::abortTextEdit() {
+    abortStroke();
+}
+
+void Document::rasterizeText(const std::shared_ptr<Layer>& layer) {
+    if (!layer->text)
+        return;
+    UndoStep step;
+    step.layer = layer;
+    step.hasText = true;
+    step.text = layer->text;
+    layer->text.reset();   // the pixels stay as they are
+    m_undo.push_back(std::move(step));
+    m_redo.clear();
+    markChanged();
+}
+
+void Document::removeLayerWithoutUndo(const std::shared_ptr<Layer>& layer) {
+    const auto it = std::find(layers.begin(), layers.end(), layer);
+    if (it == layers.end() || layers.size() <= 1)
+        return;
+    const int index = int(it - layers.begin());
+    layers.erase(it);
+    if (current >= index && current > 0)
+        --current;
+    markChanged();
 }
 
 void Document::beginStroke() {
@@ -348,6 +472,8 @@ bool Document::swapStep(UndoStep& step) {
         }
         saved = std::move(currentImg);
     }
+    if (step.hasText)
+        std::swap(layer->text, step.text);
     return true;
 }
 
@@ -399,7 +525,8 @@ bool Document::redo() {
 //
 // .tnt format (QDataStream, Qt 6.0):
 //   magic, version, layer count, current layer
-//   per layer: name, visible, opacity, locked (v2+), tile count,
+//   per layer: name, visible, opacity, locked (v2+),
+//              has text (v3+) and then text, position, size, color, font, tile count,
 //              and per tile: x, y, 256x256 PNG image
 // Only tiles with something drawn are saved.
 
@@ -430,7 +557,11 @@ bool Document::save(const QString& path, QString* error) const {
             img.save(&buffer, "PNG");
             encoded.emplace_back(key, std::move(png));
         }
-        out << layer->name << layer->visible << layer->opacity << layer->locked << qint32(encoded.size());
+        out << layer->name << layer->visible << layer->opacity << layer->locked;
+        out << bool(layer->text);
+        if (layer->text)
+            out << layer->text->text << layer->text->pos << layer->text->size << layer->text->color << layer->text->family;
+        out << qint32(encoded.size());
         for (const auto& [key, png] : encoded)
             out << qint32(key.x) << qint32(key.y) << png;
     }
@@ -473,6 +604,14 @@ bool Document::load(const QString& path, QString* error) {
         in >> layer->name >> layer->visible >> layer->opacity;
         if (version >= 2)
             in >> layer->locked;
+        bool hasText = false;
+        if (version >= 3)
+            in >> hasText;
+        if (hasText) {
+            TextBox box;
+            in >> box.text >> box.pos >> box.size >> box.color >> box.family;
+            layer->text = box;
+        }
         in >> tileCount;
         if (in.status() != QDataStream::Ok || tileCount < 0)
             return fail(T("The file is damaged."));

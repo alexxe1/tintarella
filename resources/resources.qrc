@@ -21,6 +21,9 @@
   <file alias="shape-ellipse.svg">icons/shape-ellipse.svg</file>
   <file alias="shape-arrow.svg">icons/shape-arrow.svg</file>
   <file alias="shape-filled.svg">icons/shape-filled.svg</file>
+  <file alias="shape-axes.svg">icons/shape-axes.svg</file>
+  <file alias="grid.svg">icons/grid.svg</file>
+  <file alias="text.svg">icons/text.svg</file>
   <file alias="wand.svg">icons/wand.svg</file>
   <file alias="mirror-v.svg">icons/mirror-v.svg</file>
   <file alias="mirror-h.svg">icons/mirror-h.svg</file>

@@ -14,6 +14,8 @@
 #include <QDesktopServices>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QPlainTextEdit>
+#include <QShortcut>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -283,8 +285,17 @@ MainWindow::MainWindow(bool systemDark) {
         m_canvas->setPressureSensitivity(s.value(QStringLiteral("brush/sensitivity"), defaults::pressureSensitivity).toDouble());
         m_canvas->setEraserSize(s.value(QStringLiteral("eraser/size"), defaults::eraserSize).toInt());
         m_canvas->setShapeSize(s.value(QStringLiteral("shapes/size"), defaults::shapeSize).toInt());
-        m_canvas->setShapeKind(static_cast<ShapeKind>(std::clamp(s.value(QStringLiteral("shapes/kind"), 0).toInt(), 0, 3)));
+        m_canvas->setShapeKind(static_cast<ShapeKind>(std::clamp(s.value(QStringLiteral("shapes/kind"), 0).toInt(), 0, 4)));
+        AxesOptions axes;
+        axes.xMin = s.value(QStringLiteral("shapes/axesXMin"), axes.xMin).toInt();
+        axes.xMax = s.value(QStringLiteral("shapes/axesXMax"), axes.xMax).toInt();
+        axes.yMin = s.value(QStringLiteral("shapes/axesYMin"), axes.yMin).toInt();
+        axes.yMax = s.value(QStringLiteral("shapes/axesYMax"), axes.yMax).toInt();
+        axes.step = s.value(QStringLiteral("shapes/axesStep"), axes.step).toInt();
+        axes.grid = s.value(QStringLiteral("shapes/axesGrid"), axes.grid).toBool();
+        m_canvas->setAxesOptions(axes);
         m_canvas->setShapeFilled(s.value(QStringLiteral("shapes/filled"), false).toBool());
+        m_canvas->setTextSize(s.value(QStringLiteral("text/size"), 32).toInt());
         m_canvas->setFillTolerance(s.value(QStringLiteral("fill/tolerance"), defaults::fillTolerance).toDouble());
         m_canvas->setBackground(static_cast<Background>(std::clamp(s.value(QStringLiteral("view/background"), 1).toInt(), 0, 3)));
     }
@@ -298,6 +309,8 @@ MainWindow::MainWindow(bool systemDark) {
             button->setChecked(t == tool);
     });
     connect(m_canvas, &Canvas::floatingChanged, this, [this](bool active) {
+        for (QWidget* b : m_flipButtons)   // flipping only makes sense for an image
+            b->setVisible(m_canvas->hasFloating());
         m_floatPanel->setVisible(active);
         if (active)
             layoutOverlays();
@@ -470,6 +483,7 @@ void MainWindow::buildMenus() {
     shortcut("W", [this] { m_canvas->setTool(Tool::Wand); });
     shortcut("G", [this] { m_canvas->setTool(Tool::Fill); });
     shortcut("U", [this] { m_canvas->setTool(Tool::Shapes); });
+    shortcut("T", [this] { m_canvas->setTool(Tool::Text); });
     shortcut("X", [this] { setActiveColor(1 - m_active); });
 }
 
@@ -560,6 +574,7 @@ void MainWindow::buildOverlays() {
     addToolButton(m_toolsPanel, QStringLiteral("eraser"), T("Eraser (E)"), Tool::Eraser);
     addToolButton(m_toolsPanel, QStringLiteral("fill"), T("Fill bucket (G)"), Tool::Fill);
     addToolButton(m_toolsPanel, QStringLiteral("shapes"), T("Shapes (U)"), Tool::Shapes);
+    addToolButton(m_toolsPanel, QStringLiteral("text"), T("Text (T)"), Tool::Text);
     addToolButton(m_toolsPanel, QStringLiteral("eyedropper"), T("Eyedropper (I)"), Tool::Eyedropper);
     addToolButton(m_toolsPanel, QStringLiteral("lasso"), T("Lasso (L)"), Tool::Lasso);
     addToolButton(m_toolsPanel, QStringLiteral("wand"), T("Magic wand (W)"), Tool::Wand);
@@ -718,11 +733,65 @@ void MainWindow::buildOverlays() {
     QToolButton* flipV = makeButton(QStringLiteral("flip-v"), T("Flip vertical"), m_floatPanel);
     connect(flipH, &QToolButton::clicked, this, [this] { m_canvas->flipFloating(true); });
     connect(flipV, &QToolButton::clicked, this, [this] { m_canvas->flipFloating(false); });
-    QToolButton* placeButton = makeButton(QStringLiteral("check"), T("Place image (Enter)"), m_floatPanel);
+    m_flipButtons = {flipH, flipV};
+    QToolButton* placeButton = makeButton(QStringLiteral("check"), T("Confirm (Enter)"), m_floatPanel);
     QToolButton* discardButton = makeButton(QStringLiteral("close"), T("Cancel (Esc)"), m_floatPanel);
     connect(placeButton, &QToolButton::clicked, m_canvas, &Canvas::commitFloating);
     connect(discardButton, &QToolButton::clicked, m_canvas, &Canvas::cancelFloating);
     m_floatPanel->hide();
+
+    // Text: a box to type in, under the confirm / cancel buttons. What is typed shows up on the
+    // canvas right away.
+    m_textPanel = new QFrame(m_canvas);
+    m_textPanel->setObjectName(QStringLiteral("panel"));
+    m_textPanel->setAttribute(Qt::WA_NoMousePropagation);
+    auto* textLayout = new QGridLayout(m_textPanel);
+    textLayout->setContentsMargins(14, 12, 14, 12);
+    textLayout->setHorizontalSpacing(12);
+    m_textEdit = new QPlainTextEdit(m_textPanel);
+    m_textEdit->setPlaceholderText(T("Type here…"));
+    m_textEdit->setMinimumSize(380, 110);
+    m_textEdit->setStyleSheet(QStringLiteral("font-size: 18px;"));
+    m_textSizeSlider = new QSlider(Qt::Horizontal, m_textPanel);
+    m_textSizeSlider->setRange(8, 200);
+    m_textSizeSlider->setFocusPolicy(Qt::NoFocus);
+    auto* sizeValue = new QLabel(m_textPanel);
+    sizeValue->setMinimumWidth(64);
+    sizeValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    textLayout->addWidget(m_textEdit, 0, 0, 1, 3);
+    textLayout->addWidget(new QLabel(T("Size"), m_textPanel), 1, 0);
+    textLayout->addWidget(m_textSizeSlider, 1, 1);
+    textLayout->addWidget(sizeValue, 1, 2);
+    m_textPanel->hide();
+    connect(m_textEdit, &QPlainTextEdit::textChanged, this, [this] {
+        m_canvas->setEditedText(m_textEdit->toPlainText());
+    });
+    connect(m_textSizeSlider, &QSlider::valueChanged, this, [this, sizeValue](int v) {
+        sizeValue->setText(QStringLiteral("%1 px").arg(v));
+        m_canvas->setTextSize(v);
+        QSettings().setValue(QStringLiteral("text/size"), v);
+    });
+    // Ctrl+Enter confirms and Esc cancels, without leaving the box.
+    auto* confirmKey = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Return")), m_textEdit, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(confirmKey, &QShortcut::activated, m_canvas, &Canvas::commitText);
+    auto* cancelKey = new QShortcut(QKeySequence(Qt::Key_Escape), m_textEdit, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(cancelKey, &QShortcut::activated, m_canvas, &Canvas::cancelText);
+    connect(m_canvas, &Canvas::textEditStarted, this, [this](const QString& text, int size) {
+        {
+            const QSignalBlocker block(m_textEdit);
+            m_textEdit->setPlainText(text);
+        }
+        m_textSizeSlider->setValue(size);
+        m_textPanel->show();
+        m_textPanel->raise();
+        layoutOverlays();
+        m_textEdit->setFocus();
+        m_textEdit->moveCursor(QTextCursor::End);
+    });
+    connect(m_canvas, &Canvas::textEditEnded, this, [this] {
+        m_textPanel->hide();
+        m_canvas->setFocus();
+    });
 
     // Short notice (for example "this area is not closed")
     m_toast = new QLabel(m_canvas);
@@ -761,6 +830,15 @@ void MainWindow::layoutOverlays() {
     m_layersButtonPanel->move(s.width() - m_layersButtonPanel->width() - kMargin, kMargin);
     m_mirrorPanel->move(m_layersButtonPanel->x() - m_mirrorPanel->width() - 10, kMargin);   // to the left of the layers button
     m_floatPanel->move((s.width() - m_floatPanel->width()) / 2, m_toolsPanel->geometry().bottom() + 14);
+    // The typing box goes just above the text (the text grows downwards), or below it if there is no room.
+    m_textPanel->adjustSize();
+    const QRect text = m_canvas->editedTextRect();
+    const int textTop = m_floatPanel->geometry().bottom() + 10;
+    int y = text.top() - 24 - m_textPanel->height();
+    if (y < textTop)
+        y = std::min(text.bottom() + 24, s.height() - m_textPanel->height() - kMargin);
+    m_textPanel->move(std::clamp(text.left() - 20, kMargin, std::max(kMargin, s.width() - m_textPanel->width() - kMargin)),
+                      std::max(textTop, y));
     m_zoomPanel->move(kMargin, s.height() - m_zoomPanel->height() - kMargin);
 
     const int panelWidth = 290;
@@ -886,16 +964,25 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
             {ShapeKind::Rectangle, "shape-rect", T("Rectangle")},
             {ShapeKind::Ellipse, "shape-ellipse", T("Ellipse")},
             {ShapeKind::Arrow, "shape-arrow", T("Arrow")},
+            {ShapeKind::Axes, "shape-axes", T("Axes with scale")},
         };
+        const bool axesKind = m_canvas->shapeKind() == ShapeKind::Axes;
         auto buttons = std::make_shared<std::vector<QPointer<QToolButton>>>();
-        auto select = [this, remember, buttons](int index) {
+        auto select = [this, remember, buttons, axesKind, anchor = QPointer<QToolButton>(anchor)](int index) {
             m_canvas->setShapeKind(static_cast<ShapeKind>(index));
             remember("shapes/kind", index);
             for (int i = 0; i < int(buttons->size()); ++i)
                 if ((*buttons)[i])
                     (*buttons)[i]->setChecked(i == index);
+            // The axes have options of their own: the panel is rebuilt to show or hide them.
+            if ((index == int(ShapeKind::Axes)) != axesKind && anchor)
+                QTimer::singleShot(0, this, [this, anchor] {
+                    closeToolPopup();
+                    if (anchor)
+                        showToolPopup(Tool::Shapes, anchor);
+                });
         };
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 5; ++i) {
             QToolButton* b = makeButton(QString::fromLatin1(infos[i].icon), infos[i].tip, kinds);
             b->setCheckable(true);
             b->setChecked(infos[i].kind == m_canvas->shapeKind());
@@ -903,18 +990,47 @@ void MainWindow::showToolPopup(Tool tool, QToolButton* anchor) {
             connect(b, &QToolButton::clicked, popup, [select, i] { select(i); });
         }
         kindsLayout->addSpacing(10);
-        QToolButton* filled = makeButton(QStringLiteral("shape-filled"), T("Filled"), kinds);
+        // The last button is "Filled", or "Grid" for the axes (they cannot be filled).
+        QToolButton* filled = makeButton(axesKind ? QStringLiteral("grid") : QStringLiteral("shape-filled"),
+                                         axesKind ? T("Grid") : T("Filled"), kinds);
         filled->setCheckable(true);
-        filled->setChecked(m_canvas->shapeFilled());
-        connect(filled, &QToolButton::toggled, popup, [this, remember](bool on) {
-            m_canvas->setShapeFilled(on);
-            remember("shapes/filled", on);
+        filled->setChecked(axesKind ? m_canvas->axesOptions().grid : m_canvas->shapeFilled());
+        connect(filled, &QToolButton::toggled, popup, [this, remember, axesKind](bool on) {
+            if (axesKind) {
+                AxesOptions o = m_canvas->axesOptions();
+                o.grid = on;
+                m_canvas->setAxesOptions(o);
+                remember("shapes/axesGrid", on);
+            } else {
+                m_canvas->setShapeFilled(on);
+                remember("shapes/filled", on);
+            }
         });
         kindsLayout->addStretch();
         grid->addWidget(kinds, row++, 0, 1, 3);
         addSlider(T("Stroke"), 1, 100, m_canvas->shapeSize(), defaults::shapeSize, QStringLiteral(" px"),
                   [this, remember](int v) { m_canvas->setShapeSize(v); remember("shapes/size", v); });
-        resets.push_back([select, filled] { select(0); filled->setChecked(false); });
+        if (axesKind) {
+            // Range of each axis and distance between marks. Changes show up on a pending shape.
+            const AxesOptions defaultsAxes;
+            auto axisSlider = [&](const QString& label, int min, int max, int AxesOptions::*field, const char* key) {
+                addSlider(label, min, max, m_canvas->axesOptions().*field, defaultsAxes.*field, QString(),
+                          [this, remember, field, key](int v) {
+                              AxesOptions o = m_canvas->axesOptions();
+                              o.*field = v;
+                              m_canvas->setAxesOptions(o);
+                              remember(key, v);
+                          });
+            };
+            axisSlider(T("X from"), -50, 0, &AxesOptions::xMin, "shapes/axesXMin");
+            axisSlider(T("X to"), 1, 50, &AxesOptions::xMax, "shapes/axesXMax");
+            axisSlider(T("Y from"), -50, 0, &AxesOptions::yMin, "shapes/axesYMin");
+            axisSlider(T("Y to"), 1, 50, &AxesOptions::yMax, "shapes/axesYMax");
+            axisSlider(T("Step"), 1, 10, &AxesOptions::step, "shapes/axesStep");
+            resets.push_back([filled] { filled->setChecked(false); });
+        } else {
+            resets.push_back([select, filled] { select(0); filled->setChecked(false); });
+        }
         break;
     }
     default:

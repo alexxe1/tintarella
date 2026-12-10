@@ -12,11 +12,20 @@
 #include <QTimer>
 #include <QWidget>
 
-enum class Tool { Brush, Eraser, Eyedropper, Hand, Select, Lasso, Fill, Shapes, Wand };
+enum class Tool { Brush, Eraser, Eyedropper, Hand, Select, Lasso, Fill, Shapes, Wand, Text };
 enum class Background { Plain, Dots, Grid, Lines };
 // How a new selection combines with the existing one (Shift adds, Alt subtracts).
 enum class SelectMode { Replace, Add, Subtract };
-enum class ShapeKind { Line, Rectangle, Ellipse, Arrow };
+enum class ShapeKind { Line, Rectangle, Ellipse, Arrow, Axes };
+
+// Axes with a scale (ShapeKind::Axes): the range shown on each axis and the distance between
+// marks. The axes cross at 0; if 0 is out of the range they go along the edge.
+struct AxesOptions {
+    int xMin = -5, xMax = 5;
+    int yMin = -5, yMax = 5;
+    int step = 1;
+    bool grid = false;
+};
 
 // Default option values of each tool (what "Reset to defaults" goes back to).
 namespace defaults {
@@ -39,7 +48,17 @@ public:
     void setTool(Tool tool);
 
     QColor color() const { return m_color; }
-    void setColor(const QColor& color) { m_color = color; }
+    void setColor(const QColor& color);   // also recolors the text being edited
+
+    // Text tool: each text lives on its own text layer and can be edited again any time
+    // (tap it with the Text tool). While editing, these change it live.
+    bool editingText() const { return m_textEditing; }
+    QRect editedTextRect() const;   // where the text being edited is, in widget coordinates
+    int textSize() const { return m_textSize; }
+    void setTextSize(int px);
+    void setEditedText(const QString& text);
+    void commitText();   // one undo step; an empty text removes its layer
+    void cancelText();
 
     int brushSize() const { return m_brushSize; }
     void setBrushSize(int px);
@@ -56,6 +75,8 @@ public:
     void setShapeKind(ShapeKind kind) { m_shapeKind = kind; }
     bool shapeFilled() const { return m_shapeFilled; }
     void setShapeFilled(bool filled) { m_shapeFilled = filled; }
+    const AxesOptions& axesOptions() const { return m_axes; }
+    void setAxesOptions(const AxesOptions& options) { m_axes = options; update(); }
     double fillTolerance() const { return m_fillTolerance; }
     void setFillTolerance(double amount);   // 0 = exact same color only, 1 = anything
 
@@ -100,6 +121,8 @@ signals:
     void floatingChanged(bool active);   // an image starts or stops floating
     void layersChanged();                // a layer was created from the canvas
     void message(const QString& text);   // short notice for the user
+    void textEditStarted(const QString& text, int size);   // show the box to type in
+    void textEditEnded();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -115,7 +138,7 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
 
 private:
-    enum class Drag { None, Paint, Line, Pan, Zoom, Float, Select, Shape, ShapeEdit, Axis };
+    enum class Drag { None, Paint, Line, Pan, Zoom, Float, Select, Shape, ShapeEdit, TextMove, Axis };
     enum class Grab { None, Move, TopLeft, TopRight, BottomLeft, BottomRight, Rotate };
 
     // View: widget = (canvas - origin) * zoom
@@ -137,8 +160,14 @@ private:
     QImage exportImage(QRect* area) const;
     bool shiftGuideVisible() const;   // the drawing (or the selection) as it will be exported
     QPointF shapeEnd(QPointF canvasPos, bool constrain) const;   // end of the shape (Shift = square/circle or 15 degrees)
-    void paintShape(QPainter& p, QPointF a, QPointF b) const;     // draws the shape in canvas coordinates
-    bool layerLocked();   // if the current layer is locked: warns and returns true
+    void paintShape(QPainter& p, QPointF a, QPointF b) const;
+    void paintAxes(QPainter& p, const QRectF& r) const;     // draws the shape in canvas coordinates
+    // If the current layer is locked: warns and returns true. A text layer is first offered to be
+    // turned into pixels; when that happens from a pen press, nothing is drawn on that touch.
+    bool layerLocked(bool fromPointer = false);
+    std::shared_ptr<Layer> textLayerAt(QPointF widgetPos) const;   // topmost text under the pointer
+    void textPress(QPointF widgetPos);
+    void startTextEdit(const std::shared_ptr<Layer>& layer, bool isNew);
     void commitShape();                                   // paints the pending shape onto the layer
     void cancelShape();                                   // drops the pending shape
     std::vector<QPointF> shapeHandles() const;            // handle positions (canvas coordinates)
@@ -184,11 +213,21 @@ private:
     int m_shapeSize = defaults::shapeSize;
     ShapeKind m_shapeKind = ShapeKind::Line;
     bool m_shapeFilled = false;
+    AxesOptions m_axes;
     bool m_mirrorV = false, m_mirrorH = false;
     double m_axisX = 0.0, m_axisY = 0.0;   // axis positions (canvas coordinates)
     int m_axisGrab = 0;
     double m_fillTolerance = defaults::fillTolerance;
     QPointF m_shapeStart, m_shapeEndPos;   // shape in progress (canvas coordinates)
+    // Text tool
+    std::shared_ptr<Layer> m_textLayer;   // text layer being edited (or dragged)
+    bool m_textEditing = false;
+    bool m_textNew = false;               // the layer was created for this text
+    bool m_textMoved = false;             // the current drag really moved it
+    TextBox m_textBox;                    // what is being edited
+    QString m_textBefore;                 // its text when editing began
+    int m_textSize = 32;
+    QPointF m_textGrabPress, m_textGrabPos;
     bool m_shapePending = false;           // drawn but not confirmed yet: it still has handles
     int m_shapeHandle = -1;                // handle being dragged (kShapeBody = the whole shape)
     QPointF m_shapeGrabStart, m_shapeGrabEnd, m_shapeGrabPress;   // state when the drag began
